@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuBarPanel: View {
     @Bindable var model: MenubarModel
+    @State private var listContentHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -10,6 +11,8 @@ struct MenuBarPanel: View {
 
             if model.showingSettings {
                 SettingsPanelView(model: model)
+            } else if let detailGame = model.selectedDetailGame {
+                GameDetailView(model: model, game: detailGame)
             } else {
                 gamesContentView
             }
@@ -18,6 +21,11 @@ struct MenuBarPanel: View {
         }
         .padding(14)
         .frame(width: 340)
+        .background {
+            if !model.showingSettings && model.selectedDetailGame == nil {
+                multiDayKeyboardShortcuts
+            }
+        }
         .onAppear {
             model.popoverDidOpen()
         }
@@ -26,91 +34,199 @@ struct MenuBarPanel: View {
     // MARK: - Header
 
     private var headerView: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(headerDateText)
+        GlassEffectContainer(spacing: 6) {
+            HStack(spacing: 4) {
+                if model.showingSettings {
+                    Text("Settings")
                         .font(.system(.caption, design: .rounded, weight: .semibold))
                         .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .glassEffect(.regular, in: .capsule)
 
-                    Text("·")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                    Spacer()
 
-                    if !model.backendState.isRunning {
-                        Text(headerUnavailableText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else if model.liveGameCount > 0 {
+                    Button {
+                        model.showingSettings = false
+                    } label: {
+                        Text("Done")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(",", modifiers: .command)
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Close Settings")
+                } else if let detailGame = model.selectedDetailGame {
+                    Button {
+                        model.closeGameDetail()
+                    } label: {
                         HStack(spacing: 4) {
-                            Circle()
-                                .fill(Color.red)
-                                .frame(width: 6, height: 6)
-                            Text("\(model.liveGameCount) Live")
-                                .font(.caption.weight(.medium))
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("Back")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.escape, modifiers: [])
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Back to games")
+
+                    Spacer()
+
+                    if model.canPin(detailGame) {
+                        let isPinned = model.isGamePinned(detailGame)
+                        Button {
+                            model.togglePin(for: detailGame)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: isPinned ? "pin.fill" : "pin")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(isPinned ? Color.accentColor : .primary)
+                                Text(isPinned ? "Pinned" : "Pin")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.plain)
+                        .contentShape(.capsule)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
+                    }
+                } else {
+                    Button {
+                        model.previousDay()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 22, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Previous day (← or [)")
+
+                    HStack(spacing: 4) {
+                        Text(headerDateText)
+                            .font(.system(.caption, design: .rounded, weight: .semibold))
+                            .lineLimit(1)
+
+                        Text("·")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+
+                        if !model.backendState.isRunning {
+                            Text(headerUnavailableText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else if model.liveGameCount > 0 {
+                            HStack(spacing: 3) {
+                                Circle()
+                                    .fill(Color.red)
+                                    .frame(width: 5, height: 5)
+                                Text("\(model.liveGameCount) Live")
+                                    .font(.caption.weight(.medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
+                            Text("Loading…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else {
+                            Text(headerGameCountText)
+                                .font(.caption)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                    } else if !model.hasLoadedOnce {
-                        Text("Loading…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else {
-                        Text(model.games.count == 1 ? "1 game" : "\(model.games.count) games")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
                     }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .glassEffect(.regular, in: .capsule)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .glassEffect(.regular, in: .capsule)
 
-                Spacer()
-
-                Button {
-                    Task {
-                        await model.refresh()
+                    Button {
+                        model.nextDay()
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 22, height: 26)
                     }
-                } label: {
-                    Group {
-                        if model.isRefreshing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Next day (→ or ])")
+
+                    if !model.isViewingToday {
+                        Button {
+                            model.jumpToToday()
+                        } label: {
+                            Text("Today")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 5)
                         }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut("t", modifiers: [])
+                        .contentShape(.capsule)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .help("Jump to today (T)")
                     }
-                    .frame(width: 28, height: 28)
-                }
-                .buttonStyle(.plain)
-                .disabled(model.isRefreshing)
-                .keyboardShortcut("r", modifiers: .command)
-                .contentShape(.capsule)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .help("Refresh games")
 
-                Button {
-                    model.showingSettings.toggle()
-                } label: {
-                    Image(systemName: model.showingSettings ? "xmark" : "gearshape")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                    Spacer(minLength: 4)
+
+                    Button {
+                        Task {
+                            await model.refresh()
+                        }
+                    } label: {
+                        Group {
+                            if model.isRefreshing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                        }
+                        .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isRefreshing)
+                    .keyboardShortcut("r", modifiers: .command)
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Refresh games")
+
+                    Button {
+                        model.showingSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(",", modifiers: .command)
+                    .contentShape(.capsule)
+                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .help("Settings")
                 }
-                .buttonStyle(.plain)
-                .keyboardShortcut(",", modifiers: .command)
-                .contentShape(.capsule)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .help(model.showingSettings ? "Close Settings" : "Settings")
 
                 AppKitMenuButton(entries: [
                     .item(AppKitMenuItem(
-                        title: "Copy Today's Scores",
+                        title: model.isViewingToday ? "Copy Today's Scores" : "Copy Scores",
                         isEnabled: { !model.games.isEmpty },
                         action: { model.copyTodayScores() }
                     )),
@@ -118,17 +234,46 @@ struct MenuBarPanel: View {
                         title: "Open Backend Log",
                         isEnabled: { model.backendLogExists },
                         action: { model.openBackendLog() }
+                    )),
+                    .separator,
+                    .item(AppKitMenuItem(
+                        title: "Launch at Login",
+                        isEnabled: { model.isRunningFromAppBundle },
+                        isChecked: { model.isLaunchAtLoginEnabled },
+                        action: { model.toggleLaunchAtLogin() }
                     ))
                 ])
-                .frame(width: 28, height: 28)
+                .frame(width: 26, height: 26)
                 .contentShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
             }
         }
     }
 
+    private var multiDayKeyboardShortcuts: some View {
+        ZStack {
+            Button("") { model.previousDay() }
+                .keyboardShortcut("[", modifiers: [])
+            Button("") { model.nextDay() }
+                .keyboardShortcut("]", modifiers: [])
+            Button("") { model.jumpToToday() }
+                .keyboardShortcut("t", modifiers: [])
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+    }
+
     private var headerDateText: String {
-        Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        GameTimeFormatter.headerDateLabel(for: model.selectedDate)
+    }
+
+    private var headerGameCountText: String {
+        let count = model.games.count
+        if !model.isViewingToday {
+            return "\(count)"
+        }
+        return count == 1 ? "1 game" : "\(count) games"
     }
 
     private var headerUnavailableText: String {
@@ -145,43 +290,78 @@ struct MenuBarPanel: View {
     @ViewBuilder
     private var gamesContentView: some View {
         if let notice = activeBannerMessage {
-            statusBanner(notice.message, showSettingsButton: notice.suggestSettings)
+            statusBanner(key: notice.key, message: notice.message, showSettingsButton: notice.suggestSettings)
         }
 
         if model.games.isEmpty {
-            if model.backendState.isRunning && !model.hasLoadedOnce {
+            if model.isLoadingSelectedDate || (model.isViewingToday && model.backendState.isRunning && !model.hasLoadedOnce) {
                 loadingStateCard
             } else {
                 emptyStateCard
             }
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if !model.liveGames.isEmpty {
-                        sectionHeader("Live")
-                        ForEach(model.liveGames) { game in
-                            GameRowView(game: game, favoriteTricode: model.favoriteTeamTricode)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Color.clear
+                            .frame(height: 0)
+                            .id("gamesTop")
+
+                        if !model.liveGames.isEmpty {
+                            sectionHeader("Live")
+                            ForEach(model.liveGames) { game in
+                                gameRow(for: game)
+                            }
+                        }
+
+                        if !model.scheduledGames.isEmpty {
+                            sectionHeader("Scheduled")
+                            ForEach(model.scheduledGames) { game in
+                                gameRow(for: game)
+                            }
+                        }
+
+                        if !model.finalGames.isEmpty {
+                            sectionHeader("Final")
+                            ForEach(model.finalGames) { game in
+                                gameRow(for: game)
+                            }
                         }
                     }
-
-                    if !model.scheduledGames.isEmpty {
-                        sectionHeader("Scheduled")
-                        ForEach(model.scheduledGames) { game in
-                            GameRowView(game: game, favoriteTricode: model.favoriteTeamTricode)
-                        }
-                    }
-
-                    if !model.finalGames.isEmpty {
-                        sectionHeader("Final")
-                        ForEach(model.finalGames) { game in
-                            GameRowView(game: game, favoriteTricode: model.favoriteTeamTricode)
-                        }
+                    .padding(.vertical, 2)
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.size.height
+                    } action: { newHeight in
+                        listContentHeight = newHeight
                     }
                 }
-                .padding(.vertical, 2)
+                .frame(height: listContentHeight > 0 ? min(listContentHeight, 460) : nil)
+                .frame(maxHeight: 460)
+                .onAppear {
+                    if !model.liveGames.isEmpty {
+                        proxy.scrollTo("gamesTop", anchor: .top)
+                    }
+                }
+                .onChange(of: model.popoverOpenCount) { _, _ in
+                    if !model.liveGames.isEmpty {
+                        proxy.scrollTo("gamesTop", anchor: .top)
+                    }
+                }
+                .onChange(of: model.selectedDateString) { _, _ in
+                    proxy.scrollTo("gamesTop", anchor: .top)
+                }
             }
-            .frame(maxHeight: 420)
         }
+    }
+
+    private func gameRow(for game: Game) -> some View {
+        GameRowView(
+            game: game,
+            favoriteTricode: model.favoriteTeamTricode,
+            isPinned: model.isGamePinned(game),
+            onTogglePin: model.canPin(game) ? { model.togglePin(for: game) } : nil,
+            onSelect: { model.openGameDetail(game) }
+        )
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -198,7 +378,7 @@ struct MenuBarPanel: View {
                 .controlSize(.small)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Loading today's games…")
+                Text(model.isViewingToday ? "Loading today's games…" : "Loading games for \(headerDateText)…")
                     .font(.subheadline.weight(.semibold))
                 Text("Fetching scoreboard from local service.")
                     .font(.caption)
@@ -242,7 +422,7 @@ struct MenuBarPanel: View {
         case .starting, .idle:
             return "Starting data service…"
         case .running:
-            return "No games today"
+            return model.isViewingToday ? "No games today" : "No games scheduled"
         case .needsRepoPath, .invalidRepo, .missingVenv, .offline:
             return "Backend offline"
         }
@@ -253,7 +433,9 @@ struct MenuBarPanel: View {
         case .starting, .idle:
             return "Waiting for http://127.0.0.1:8765/health"
         case .running:
-            return "There are no NBA games scheduled for today."
+            return model.isViewingToday
+                ? "There are no NBA games scheduled for today."
+                : "No NBA games found for \(headerDateText)."
         case .needsRepoPath:
             return "Open Settings and select your nbatui folder."
         case .invalidRepo:
@@ -265,36 +447,60 @@ struct MenuBarPanel: View {
         }
     }
 
-    private var activeBannerMessage: (message: String, suggestSettings: Bool)? {
+    private var activeBannerMessage: (key: String, message: String, suggestSettings: Bool)? {
         if let notice = model.statusNotice {
-            return (notice, true)
+            return ("notice:\(notice)", notice, true)
         }
-        switch model.backendState {
+        let candidate: (key: String, message: String, suggestSettings: Bool)? = switch model.backendState {
         case .idle, .running:
-            return nil
+            nil
         case .starting:
-            return model.games.isEmpty ? nil : ("Refreshing backend connection…", false)
+            model.games.isEmpty ? nil : ("starting", "Refreshing backend connection…", false)
         case .needsRepoPath:
-            return ("Set your nbatui folder in Settings to auto-start the backend.", true)
+            ("needsRepoPath", "Set your nbatui folder in Settings to auto-start the backend.", true)
         case let .invalidRepo(path):
-            return ("data-service/main.py missing in \(path).", true)
+            ("invalidRepo:\(path)", "data-service/main.py missing in \(path).", true)
         case let .missingVenv(path):
-            return ("data-service/venv missing in \(path). Run ./setup.sh first.", true)
+            ("missingVenv:\(path)", "data-service/venv missing in \(path). Run ./setup.sh first.", true)
         case let .offline(detail):
-            return model.games.isEmpty ? nil : ("Backend offline: \(detail)", false)
+            model.games.isEmpty ? nil : ("offline:\(detail)", "Backend offline: \(detail)", false)
         }
+        guard let candidate, model.dismissedBannerKey != candidate.key else {
+            return nil
+        }
+        return candidate
     }
 
-    private func statusBanner(_ message: String, showSettingsButton: Bool) -> some View {
-        HStack(spacing: 8) {
+    private func statusBanner(key: String, message: String, showSettingsButton: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(message)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if showSettingsButton {
-                Button("Settings") {
-                    model.showingSettings = true
+            HStack(spacing: 6) {
+                Button("Retry") {
+                    Task {
+                        await model.refresh()
+                        if !model.isViewingToday {
+                            model.selectDate(model.selectedDate)
+                        }
+                    }
+                }
+                .controlSize(.small)
+                .disabled(model.isRefreshing)
+
+                if showSettingsButton {
+                    Button("Settings") {
+                        model.showingSettings = true
+                    }
+                    .controlSize(.small)
+                }
+
+                Spacer()
+
+                Button("Dismiss") {
+                    model.dismissBanner(key: key)
                 }
                 .controlSize(.small)
             }
@@ -315,10 +521,12 @@ struct MenuBarPanel: View {
     private var footerView: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                Text(footerStatusText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                TimelineView(.periodic(from: .now, by: 15)) { context in
+                    Text(footerStatusText(at: context.date))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
                 Spacer()
 
@@ -351,9 +559,18 @@ struct MenuBarPanel: View {
         }
     }
 
-    private var footerStatusText: String {
+    private func footerStatusText(at now: Date) -> String {
         if let lastUpdated = model.lastUpdated {
-            return "Updated \(lastUpdated.formatted(date: .omitted, time: .shortened))"
+            let elapsed = max(0, Int(now.timeIntervalSince(lastUpdated)))
+            let relative: String
+            if elapsed < 45 {
+                relative = "Updated just now"
+            } else if elapsed < 3600 {
+                relative = "Updated \(elapsed / 60)m ago"
+            } else {
+                relative = "Updated \(elapsed / 3600)h ago"
+            }
+            return model.backendState.isRunning ? relative : "\(relative) · Offline"
         }
         switch model.backendState {
         case .starting, .idle:

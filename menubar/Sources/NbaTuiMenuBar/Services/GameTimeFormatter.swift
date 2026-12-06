@@ -110,4 +110,83 @@ enum GameTimeFormatter {
         standard.formatOptions = [.withInternetDateTime]
         return standard.date(from: utcString)
     }
+
+    // MARK: - Multi-Day Date Helpers (P2-1)
+
+    static func localDateString(for date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    static func addingDays(_ days: Int, to date: Date) -> Date {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        return calendar.date(byAdding: .day, value: days, to: start) ?? start
+    }
+
+    static func headerDateLabel(for date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    // MARK: - Clock & Tip-Off Countdown Helpers (P2-3, P2-4)
+
+    static func remainingClockSeconds(from clock: String) -> Double? {
+        let trimmed = clock.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // Handle "m:ss" / "mm:ss" (normalized by backend for /games/today and /games/date)
+        let colonParts = trimmed.split(separator: ":")
+        if colonParts.count == 2,
+           let minutes = Double(colonParts[0]),
+           let seconds = Double(colonParts[1]) {
+            return max(0, minutes * 60.0 + seconds)
+        }
+
+        // Handle ISO duration "PTxxMxx.xxS" / "PTxx.xxS" (raw boxscore clock)
+        if trimmed.hasPrefix("PT") {
+            let body = trimmed.dropFirst(2)
+            if let mIndex = body.firstIndex(of: "M") {
+                let mins = Double(body[..<mIndex]) ?? 0
+                let secSlice = body[body.index(after: mIndex)...].replacingOccurrences(of: "S", with: "")
+                let secs = Double(secSlice) ?? 0
+                return max(0, mins * 60.0 + secs)
+            } else if body.hasSuffix("S") {
+                let secs = Double(body.dropLast()) ?? 0
+                return max(0, secs)
+            }
+        }
+
+        return nil
+    }
+
+    static func formattedClock(from rawClock: String) -> String {
+        let trimmed = rawClock.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.hasPrefix("PT"), let total = remainingClockSeconds(from: trimmed) {
+            let mins = Int(total) / 60
+            let secs = Int(total) % 60
+            return String(format: "%d:%02d", mins, secs)
+        }
+        return trimmed
+    }
+
+    static func tipOffCountdown(for game: Game, now: Date = Date()) -> String? {
+        guard game.isScheduled, let tipOff = tipOffDate(for: game) else {
+            return nil
+        }
+        let remaining = tipOff.timeIntervalSince(now)
+        guard remaining > 0 && remaining < 7200 else {
+            return nil
+        }
+        let totalMinutes = max(1, Int(ceil(remaining / 60.0)))
+        if totalMinutes >= 60 {
+            let hours = totalMinutes / 60
+            let mins = totalMinutes % 60
+            return mins == 0 ? "in \(hours)h" : "in \(hours)h \(mins)m"
+        }
+        return "in \(totalMinutes)m"
+    }
 }

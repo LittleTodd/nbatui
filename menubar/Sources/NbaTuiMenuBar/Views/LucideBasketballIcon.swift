@@ -5,7 +5,10 @@ enum LucideBasketballGlyph {
     static let viewBoxSize: CGFloat = 24
     static let strokeWidth: CGFloat = 2
 
-    static func makeCGPath(in rect: CGRect) -> CGPath {
+    @MainActor
+    private static var cachedTemplateImages: [String: NSImage] = [:]
+
+    static func makeCircleCGPath(in rect: CGRect) -> CGPath {
         let side = min(rect.width, rect.height)
         guard side > 0 else {
             return CGMutablePath()
@@ -16,7 +19,6 @@ enum LucideBasketballGlyph {
         let offsetY = rect.minY + (rect.height - side) / 2
 
         let path = CGMutablePath()
-
         // <circle cx="12" cy="12" r="10"/>
         path.addEllipse(in: CGRect(
             x: offsetX + 2 * scale,
@@ -24,6 +26,20 @@ enum LucideBasketballGlyph {
             width: 20 * scale,
             height: 20 * scale
         ))
+        return path.copy() ?? path
+    }
+
+    static func makeSeamsCGPath(in rect: CGRect) -> CGPath {
+        let side = min(rect.width, rect.height)
+        guard side > 0 else {
+            return CGMutablePath()
+        }
+
+        let scale = side / viewBoxSize
+        let offsetX = rect.minX + (rect.width - side) / 2
+        let offsetY = rect.minY + (rect.height - side) / 2
+
+        let path = CGMutablePath()
 
         // M2.1 13.4 A10.1 10.1 0 0 0 13.4 2.1
         addCircularSVGArc(
@@ -58,8 +74,24 @@ enum LucideBasketballGlyph {
         return path.copy() ?? path
     }
 
+    static func makeCGPath(in rect: CGRect) -> CGPath {
+        let path = CGMutablePath()
+        path.addPath(makeCircleCGPath(in: rect))
+        path.addPath(makeSeamsCGPath(in: rect))
+        return path.copy() ?? path
+    }
+
     @MainActor
-    static func templateNSImage(size: CGFloat = 18) -> NSImage {
+    static func templateNSImage(size: CGFloat = 18, fillProgress: Double = 0.0) -> NSImage {
+        let clamped = min(1.0, max(0.0, fillProgress.isFinite ? fillProgress : 0.0))
+        let step = Int((clamped * 20.0).rounded())
+        let quantized = Double(step) / 20.0
+        let cacheKey = "\(Int((size * 10).rounded())):\(step)"
+
+        if let cached = cachedTemplateImages[cacheKey] {
+            return cached
+        }
+
         let imageSize = NSSize(width: size, height: size)
         let image = NSImage(size: imageSize, flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else {
@@ -70,10 +102,39 @@ enum LucideBasketballGlyph {
                 return false
             }
             let scale = side / viewBoxSize
-            let cgPath = makeCGPath(in: rect)
+            let circlePath = makeCircleCGPath(in: rect)
+            let seamsPath = makeSeamsCGPath(in: rect)
+            let fullPath = makeCGPath(in: rect)
+
+            if quantized > 0 {
+                let fillHeight = rect.height * CGFloat(quantized)
+                let fillRect = CGRect(
+                    x: rect.minX,
+                    y: rect.maxY - fillHeight,
+                    width: rect.width,
+                    height: fillHeight
+                )
+
+                context.saveGState()
+                context.addPath(circlePath)
+                context.clip()
+                context.clip(to: fillRect)
+
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fill(fillRect)
+
+                context.setBlendMode(.clear)
+                context.addPath(seamsPath)
+                context.setStrokeColor(CGColor(gray: 0, alpha: 1))
+                context.setLineWidth(strokeWidth * scale)
+                context.setLineCap(.round)
+                context.setLineJoin(.round)
+                context.strokePath()
+                context.restoreGState()
+            }
 
             context.saveGState()
-            context.addPath(cgPath)
+            context.addPath(fullPath)
             context.setStrokeColor(CGColor(gray: 0, alpha: 1))
             context.setLineWidth(strokeWidth * scale)
             context.setLineCap(.round)
@@ -83,6 +144,7 @@ enum LucideBasketballGlyph {
             return true
         }
         image.isTemplate = true
+        cachedTemplateImages[cacheKey] = image
         return image
     }
 

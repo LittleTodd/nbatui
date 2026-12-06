@@ -4,12 +4,15 @@ import SwiftUI
 struct MenuBarLabel: View {
     let model: MenubarModel
 
-    private static let basketballImage = LucideBasketballGlyph.templateNSImage(size: 18)
-
     var body: some View {
         let ticker = model.tickerText
+        let icon = LucideBasketballGlyph.templateNSImage(
+            size: 18,
+            fillProgress: model.iconFillProgress
+        )
+
         HStack(spacing: ticker == nil ? 0 : 5) {
-            Image(nsImage: Self.basketballImage)
+            Image(nsImage: icon)
                 .accessibilityHidden(true)
 
             if let ticker {

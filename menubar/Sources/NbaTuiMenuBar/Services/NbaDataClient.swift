@@ -52,7 +52,28 @@ final class NbaDataClient: Sendable {
     }
 
     func fetchTodayGames(timeout: TimeInterval = 10.0) async throws -> [Game] {
-        let urlString = "\(baseURL)/games/today"
+        let decoded: GamesResponse = try await get(path: "/games/today", timeout: timeout)
+        return decoded.games
+    }
+
+    func fetchGames(forDate dateString: String, timeout: TimeInterval = 25.0) async throws -> [Game] {
+        let encodedDate = dateString.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? dateString
+        let decoded: GamesResponse = try await get(path: "/games/date/\(encodedDate)", timeout: timeout)
+        return decoded.games
+    }
+
+    func fetchBoxScore(gameId: String, timeout: TimeInterval = 15.0) async throws -> BoxScoreGame {
+        let encodedId = gameId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? gameId
+        return try await get(path: "/games/\(encodedId)/boxscore", timeout: timeout)
+    }
+
+    func fetchStandings(timeout: TimeInterval = 15.0) async throws -> [StandingEntry] {
+        let decoded: StandingsResponse = try await get(path: "/games/standings", timeout: timeout)
+        return decoded.standings
+    }
+
+    private func get<Response: Decodable>(path: String, timeout: TimeInterval) async throws -> Response {
+        let urlString = "\(baseURL)\(path)"
         guard let url = URL(string: urlString) else {
             throw NbaDataClientError.invalidURL(urlString)
         }
@@ -69,8 +90,7 @@ final class NbaDataClient: Sendable {
         }
 
         do {
-            let decoded = try JSONDecoder().decode(GamesResponse.self, from: data)
-            return decoded.games
+            return try JSONDecoder().decode(Response.self, from: data)
         } catch {
             throw NbaDataClientError.decodingFailed(error.localizedDescription)
         }

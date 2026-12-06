@@ -62,24 +62,62 @@ struct SettingsPanelView: View {
                 validationStatusView
             }
 
-            HStack {
-                Spacer()
-                GlassEffectContainer(spacing: 8) {
-                    Button {
-                        if draftRepoPath.trimmingCharacters(in: .whitespacesAndNewlines) != model.repoPath {
-                            model.updateRepoPath(draftRepoPath)
+            Divider()
+
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Compact Menubar Ticker", isOn: $model.compactTickerEnabled)
+                    .font(.caption.weight(.semibold))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+
+                Text("Show \"HOU 98–95 PHX\" without quarter & clock on notched displays.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { model.isLaunchAtLoginEnabled },
+                    set: { model.setLaunchAtLogin($0) }
+                ))
+                .font(.caption.weight(.semibold))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!model.isRunningFromAppBundle)
+
+                if !model.isRunningFromAppBundle {
+                    Text("Available when running from NbaTuiMenuBar.app (unavailable in swift run).")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if model.launchAtLoginRequiresApproval {
+                    HStack(spacing: 8) {
+                        Text("Needs approval in System Settings → Login Items.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items") {
+                            model.openLoginItemsSettings()
                         }
-                        model.showingSettings = false
-                    } label: {
-                        Text("Done")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.plain)
-                    .contentShape(.capsule)
-                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
+            }
+
+            Divider()
+
+            HStack {
+                Button {
+                    model.revealBackendLog()
+                } label: {
+                    Label("Reveal Backend Log", systemImage: "doc.text.magnifyingglass")
+                        .font(.caption)
+                }
+                .controlSize(.small)
+                .disabled(!model.backendLogExists)
+
+                Spacer()
             }
         }
         .padding(12)
@@ -93,6 +131,13 @@ struct SettingsPanelView: View {
         )
         .onAppear {
             draftRepoPath = model.repoPath
+            model.refreshLaunchAtLoginStatus()
+        }
+        .onDisappear {
+            let trimmed = draftRepoPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed != model.repoPath {
+                model.updateRepoPath(trimmed)
+            }
         }
     }
 

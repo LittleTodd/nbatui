@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import ServiceManagement
 
 enum BackendState: Equatable, Sendable {
     case idle
@@ -23,6 +24,7 @@ final class MenubarModel {
     private enum DefaultsKey {
         static let favoriteTeamTricode = "favoriteTeamTricode"
         static let repoPath = "nbatuiRepoPath"
+        static let compactTickerEnabled = "compactTickerEnabled"
     }
 
     var favoriteTeamTricode: String {
@@ -37,17 +39,51 @@ final class MenubarModel {
         }
     }
 
-    var games: [Game] = []
+    var compactTickerEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(compactTickerEnabled, forKey: DefaultsKey.compactTickerEnabled)
+        }
+    }
+
+    var todayGames: [Game] = []
+    var browsedGames: [Game] = []
+    var selectedDate: Date = Calendar.current.startOfDay(for: Date())
+    private(set) var todayDateString: String = GameTimeFormatter.localDateString(for: Date())
+    var isLoadingSelectedDate: Bool = false
+
     var lastUpdated: Date?
     var hasLoadedOnce: Bool = false
     var isRefreshing: Bool = false
     var showingSettings: Bool = false
-    var backendState: BackendState = .idle
+    var backendState: BackendState = .idle {
+        didSet {
+            updateIconFillProgress()
+        }
+    }
     var statusNotice: String?
+    var dismissedBannerKey: String?
+    var pinnedGameId: String?
+    var popoverOpenCount: Int = 0
+    var launchAtLoginStatus: SMAppService.Status = .notRegistered
+    var iconFillProgress: Double = 0.0
+
+    // MARK: - Game Detail State (P2-2)
+
+    var selectedDetailGame: Game?
+    var detailBoxScore: BoxScoreGame?
+    var standingsByTeamId: [Int: StandingEntry] = [:]
+    var isLoadingDetail: Bool = false
+    var detailError: String?
 
     private let dataClient: NbaDataClient
     private let backendSupervisor: BackendSupervisor
     private var pollingTask: Task<Void, Never>?
+    private var dateFetchTask: Task<Void, Never>?
+    private var detailPollingTask: Task<Void, Never>?
+    private var standingsFetchTask: Task<Void, Never>?
+    private var dateLoadSequence: Int = 0
+    private var cachedGamesByDate: [String: [Game]] = [:]
+    private var hasLoadedStandings: Bool = false
     private var hasStarted: Bool = false
     private var wakeObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
@@ -61,6 +97,7 @@ final class MenubarModel {
 
         let defaults = UserDefaults.standard
         self.favoriteTeamTricode = defaults.string(forKey: DefaultsKey.favoriteTeamTricode) ?? ""
+        self.compactTickerEnabled = defaults.bool(forKey: DefaultsKey.compactTickerEnabled)
 
         let storedPath = defaults.string(forKey: DefaultsKey.repoPath) ?? ""
         if !storedPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -73,12 +110,25 @@ final class MenubarModel {
         }
 
         registerLifecycleObservers()
+        refreshLaunchAtLoginStatus()
         Task { @MainActor [weak self] in
             self?.start()
         }
     }
 
     // MARK: - Derived Game Lists
+
+    var selectedDateString: String {
+        GameTimeFormatter.localDateString(for: selectedDate)
+    }
+
+    var isViewingToday: Bool {
+        selectedDateString == todayDateString
+    }
+
+    var games: [Game] {
+        isViewingToday ? todayGames : browsedGames
+    }
 
     var liveGames: [Game] {
         games.filter(\.isLive).sorted(by: sortForSection)
@@ -96,10 +146,39 @@ final class MenubarModel {
         liveGames.count
     }
 
-    // MARK: - Ticker Formatting
+    private var todayLiveGames: [Game] {
+        todayGames.filter(\.isLive).sorted(by: sortForSection)
+    }
+
+    private var todayScheduledGames: [Game] {
+        todayGames.filter(\.isScheduled).sorted(by: sortForSection)
+    }
+
+    // MARK: - Pin & Ticker Formatting (Always Today's Slate)
+
+    func canPin(_ game: Game) -> Bool {
+        todayGames.contains(where: { $0.gameId == game.gameId })
+    }
+
+    func isGamePinned(_ game: Game) -> Bool {
+        pinnedGameId == game.gameId
+    }
+
+    func togglePin(for game: Game) {
+        if pinnedGameId == game.gameId {
+            pinnedGameId = nil
+        } else if canPin(game) {
+            pinnedGameId = game.gameId
+        }
+    }
 
     var selectedTickerGame: Game? {
-        let live = liveGames
+        if let pinnedGameId,
+           let pinned = todayGames.first(where: { $0.gameId == pinnedGameId }) {
+            return pinned
+        }
+
+        let live = todayLiveGames
         if !favoriteTeamTricode.isEmpty,
            let favLive = live.first(where: { $0.involves(tricode: favoriteTeamTricode) }) {
             return favLive
@@ -108,7 +187,7 @@ final class MenubarModel {
             return earliestLive
         }
 
-        let scheduled = scheduledGames
+        let scheduled = todayScheduledGames
         if !favoriteTeamTricode.isEmpty,
            let favScheduled = scheduled.first(where: { $0.involves(tricode: favoriteTeamTricode) }) {
             return favScheduled
@@ -126,12 +205,30 @@ final class MenubarModel {
         }
 
         if game.isLive {
+            let scorePart = "\(game.awayTeam.teamTricode) \(game.awayTeam.score)–\(game.homeTeam.score) \(game.homeTeam.teamTricode)"
+            if compactTickerEnabled {
+                return scorePart
+            }
             let status = Self.liveStatusText(for: game)
-            return "\(game.awayTeam.teamTricode) \(game.awayTeam.score)–\(game.homeTeam.score) \(game.homeTeam.teamTricode) · \(status)"
+            return "\(scorePart) · \(status)"
+        }
+
+        if game.isFinal {
+            let scorePart = "\(game.awayTeam.teamTricode) \(game.awayTeam.score)–\(game.homeTeam.score) \(game.homeTeam.teamTricode)"
+            if compactTickerEnabled {
+                return scorePart
+            }
+            let status = Self.finalStatusText(for: game)
+            return "\(scorePart) · \(status)"
         }
 
         let localTime = GameTimeFormatter.formattedScheduledTime(for: game)
         return "\(game.awayTeam.teamTricode) vs \(game.homeTeam.teamTricode) \(localTime)"
+    }
+
+    static func finalStatusText(for game: Game) -> String {
+        let rawFinal = game.gameStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return rawFinal.isEmpty ? "Final" : rawFinal
     }
 
     static func liveStatusText(for game: Game) -> String {
@@ -186,6 +283,305 @@ final class MenubarModel {
         return lhs.gameId < rhs.gameId
     }
 
+    // MARK: - Progressive Icon Fill (P2-3, Today's Slate Only)
+
+    private func updateIconFillProgress() {
+        guard backendState.isRunning, !todayGames.isEmpty else {
+            iconFillProgress = 0.0
+            return
+        }
+        let total = todayGames.reduce(0.0) { partial, game in
+            partial + Self.gameProgressContribution(for: game)
+        }
+        iconFillProgress = total / Double(todayGames.count)
+    }
+
+    private static func gameProgressContribution(for game: Game) -> Double {
+        if game.isFinal {
+            return 1.0
+        }
+        if game.isScheduled {
+            return 0.0
+        }
+        // Live game
+        if game.period >= 5 {
+            return 0.96
+        }
+        if game.period <= 0 {
+            return 0.04
+        }
+
+        if let remainingSec = GameTimeFormatter.remainingClockSeconds(from: game.gameClock) {
+            let elapsed = Double(game.period - 1) * 720.0 + max(0.0, 720.0 - remainingSec)
+            return min(0.95, max(0.04, elapsed / 2880.0))
+        }
+
+        if game.gameStatusText.localizedCaseInsensitiveContains("halftime") {
+            return 0.50
+        }
+
+        let elapsed = Double(game.period - 1) * 720.0
+        return min(0.95, max(0.04, elapsed / 2880.0))
+    }
+
+    // MARK: - Multi-Day Switching (P2-1)
+
+    func previousDay() {
+        selectDate(GameTimeFormatter.addingDays(-1, to: selectedDate))
+    }
+
+    func nextDay() {
+        selectDate(GameTimeFormatter.addingDays(1, to: selectedDate))
+    }
+
+    func jumpToToday() {
+        let today = Calendar.current.startOfDay(for: Date())
+        selectDate(today)
+    }
+
+    func selectDate(_ targetDate: Date) {
+        _ = reconcileCalendarRollover()
+
+        let normalized = Calendar.current.startOfDay(for: targetDate)
+        selectedDate = normalized
+        let targetString = GameTimeFormatter.localDateString(for: normalized)
+
+        dateLoadSequence += 1
+        let requestSeq = dateLoadSequence
+        dateFetchTask?.cancel()
+        dateFetchTask = nil
+
+        if targetString == todayDateString {
+            browsedGames = todayGames
+            isLoadingSelectedDate = false
+            return
+        }
+
+        if let cached = cachedGamesByDate[targetString] {
+            browsedGames = cached
+            isLoadingSelectedDate = false
+            if cached.contains(where: \.isLive), backendState.isRunning {
+                fetchBrowsedDate(dateString: targetString, sequence: requestSeq, showLoading: false)
+            }
+            return
+        }
+
+        browsedGames = []
+        isLoadingSelectedDate = true
+        fetchBrowsedDate(dateString: targetString, sequence: requestSeq, showLoading: true)
+    }
+
+    private func fetchBrowsedDate(dateString: String, sequence: Int, showLoading: Bool) {
+        dateFetchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if showLoading {
+                self.isLoadingSelectedDate = true
+            }
+            defer {
+                if self.dateLoadSequence == sequence {
+                    self.isLoadingSelectedDate = false
+                }
+            }
+
+            if !self.backendState.isRunning {
+                let ensureResult = await self.backendSupervisor.ensureBackendRunning(repoPath: self.repoPath)
+                guard !Task.isCancelled, self.dateLoadSequence == sequence else { return }
+                switch ensureResult {
+                case let .running(owned):
+                    self.backendState = .running(owned: owned)
+                case .needsRepoPath:
+                    self.backendState = .needsRepoPath
+                    return
+                case let .invalidRepo(path):
+                    self.backendState = .invalidRepo(repoPath: path)
+                    return
+                case let .missingVenv(path):
+                    self.backendState = .missingVenv(repoPath: path)
+                    return
+                case let .failed(message):
+                    self.backendState = .offline(message)
+                    return
+                }
+            }
+
+            do {
+                let fetched = try await self.dataClient.fetchGames(forDate: dateString, timeout: 25.0)
+                guard !Task.isCancelled, self.dateLoadSequence == sequence else { return }
+                self.cachedGamesByDate[dateString] = fetched
+                if self.selectedDateString == dateString {
+                    self.browsedGames = fetched
+                    self.syncSelectedDetailGame(from: fetched)
+                }
+                self.statusNotice = nil
+            } catch {
+                guard !Task.isCancelled, self.dateLoadSequence == sequence else { return }
+                self.statusNotice = "Failed to load games for \(dateString): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    @discardableResult
+    private func reconcileCalendarRollover() -> Bool {
+        let currentToday = GameTimeFormatter.localDateString(for: Date())
+        guard currentToday != todayDateString else {
+            return false
+        }
+        let wasViewingToday = isViewingToday
+        todayDateString = currentToday
+        cachedGamesByDate.removeValue(forKey: currentToday)
+        if wasViewingToday {
+            selectedDate = Calendar.current.startOfDay(for: Date())
+            browsedGames = []
+        }
+        return true
+    }
+
+    // MARK: - Game Detail & Standings (P2-2, P2-4)
+
+    func openGameDetail(_ game: Game) {
+        showingSettings = false
+        selectedDetailGame = game
+        detailBoxScore = nil
+        detailError = nil
+        detailPollingTask?.cancel()
+        detailPollingTask = nil
+
+        if game.isScheduled {
+            isLoadingDetail = standingsByTeamId.isEmpty
+            Task { @MainActor [weak self] in
+                await self?.loadStandingsIfNeeded(showLoadingOnDetail: true)
+            }
+            return
+        }
+
+        startBoxScorePolling(for: game)
+    }
+
+    func closeGameDetail() {
+        detailPollingTask?.cancel()
+        detailPollingTask = nil
+        selectedDetailGame = nil
+        detailBoxScore = nil
+        detailError = nil
+        isLoadingDetail = false
+    }
+
+    func retryDetailLoad() {
+        guard let game = selectedDetailGame else { return }
+        if game.isScheduled {
+            detailError = nil
+            isLoadingDetail = true
+            Task { @MainActor [weak self] in
+                await self?.loadStandingsIfNeeded(force: true, showLoadingOnDetail: true)
+            }
+        } else {
+            startBoxScorePolling(for: game)
+        }
+    }
+
+    private func startBoxScorePolling(for game: Game) {
+        detailPollingTask?.cancel()
+        let gameId = game.gameId
+        let shouldPollWhileLive = game.isLive
+
+        detailPollingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.isLoadingDetail = true
+            self.detailError = nil
+
+            do {
+                let boxScore = try await self.dataClient.fetchBoxScore(gameId: gameId)
+                guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { return }
+                self.detailBoxScore = boxScore
+                self.isLoadingDetail = false
+                self.detailError = nil
+
+                if !shouldPollWhileLive || boxScore.gameStatus == 3 {
+                    return
+                }
+            } catch {
+                guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { return }
+                self.isLoadingDetail = false
+                self.detailError = error.localizedDescription
+                return
+            }
+
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { break }
+                guard self.selectedDetailGame?.gameId == gameId else { break }
+
+                do {
+                    let updated = try await self.dataClient.fetchBoxScore(gameId: gameId)
+                    guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { break }
+                    self.detailBoxScore = updated
+                    if updated.gameStatus == 3 {
+                        break
+                    }
+                } catch {
+                    // Keep the previously loaded box score visible during transient live poll failures.
+                }
+            }
+        }
+    }
+
+    func loadStandingsIfNeeded(force: Bool = false, showLoadingOnDetail: Bool = false) async {
+        if hasLoadedStandings && !force && !standingsByTeamId.isEmpty {
+            if showLoadingOnDetail {
+                isLoadingDetail = false
+            }
+            return
+        }
+
+        if let existingTask = standingsFetchTask {
+            await existingTask.value
+            if showLoadingOnDetail {
+                isLoadingDetail = false
+            }
+            return
+        }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let entries = try await self.dataClient.fetchStandings()
+                guard !Task.isCancelled else { return }
+                self.standingsByTeamId = Dictionary(
+                    entries.map { ($0.teamId, $0) },
+                    uniquingKeysWith: { _, latest in latest }
+                )
+                self.hasLoadedStandings = true
+                if showLoadingOnDetail {
+                    self.detailError = nil
+                }
+            } catch {
+                if showLoadingOnDetail,
+                   self.selectedDetailGame?.isScheduled == true,
+                   self.standingsByTeamId.isEmpty {
+                    self.detailError = error.localizedDescription
+                }
+            }
+            if showLoadingOnDetail {
+                self.isLoadingDetail = false
+            }
+        }
+        standingsFetchTask = task
+        await task.value
+        standingsFetchTask = nil
+    }
+
+    private func syncSelectedDetailGame(from updatedGames: [Game]) {
+        guard let current = selectedDetailGame,
+              let match = updatedGames.first(where: { $0.gameId == current.gameId }) else {
+            return
+        }
+        let wasScheduled = current.isScheduled
+        selectedDetailGame = match
+        if wasScheduled && match.isLive {
+            openGameDetail(match)
+        }
+    }
+
     // MARK: - Polling & Lifecycle
 
     func start() {
@@ -205,11 +601,14 @@ final class MenubarModel {
     }
 
     func popoverDidOpen() {
-        if let lastUpdated, Date().timeIntervalSince(lastUpdated) <= 10 {
-            return
-        }
-        Task { @MainActor [weak self] in
-            await self?.refresh()
+        popoverOpenCount &+= 1
+        refreshLaunchAtLoginStatus()
+
+        let didRollDay = reconcileCalendarRollover()
+        if didRollDay || lastUpdated == nil || Date().timeIntervalSince(lastUpdated ?? .distantPast) > 10 {
+            Task { @MainActor [weak self] in
+                await self?.refresh()
+            }
         }
     }
 
@@ -217,6 +616,9 @@ final class MenubarModel {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+
+        _ = reconcileCalendarRollover()
+        dismissedBannerKey = nil
 
         if !backendState.isRunning {
             backendState = .starting
@@ -241,14 +643,101 @@ final class MenubarModel {
         }
 
         do {
-            let fetched = try await dataClient.fetchTodayGames()
-            games = fetched
+            let fetchedToday = try await dataClient.fetchTodayGames()
+            todayGames = fetchedToday
+            cachedGamesByDate[todayDateString] = fetchedToday
+            updateIconFillProgress()
+
+            if let pinnedGameId, !fetchedToday.contains(where: { $0.gameId == pinnedGameId }) {
+                self.pinnedGameId = nil
+            }
+
+            if isViewingToday {
+                browsedGames = fetchedToday
+                isLoadingSelectedDate = false
+                syncSelectedDetailGame(from: fetchedToday)
+            } else if browsedGames.contains(where: \.isLive) {
+                let browsedDateStr = selectedDateString
+                dateLoadSequence += 1
+                let seq = dateLoadSequence
+                do {
+                    let refreshedBrowsed = try await dataClient.fetchGames(forDate: browsedDateStr, timeout: 25.0)
+                    if dateLoadSequence == seq {
+                        cachedGamesByDate[browsedDateStr] = refreshedBrowsed
+                        if selectedDateString == browsedDateStr {
+                            browsedGames = refreshedBrowsed
+                            syncSelectedDetailGame(from: refreshedBrowsed)
+                        }
+                    }
+                } catch {
+                    // Keep existing browsed games if background refresh for non-today live date fails.
+                }
+            }
+
             lastUpdated = Date()
             hasLoadedOnce = true
             statusNotice = nil
         } catch {
             backendState = .offline(error.localizedDescription)
         }
+    }
+
+    func dismissBanner(key: String) {
+        if statusNotice != nil {
+            statusNotice = nil
+        } else {
+            dismissedBannerKey = key
+        }
+    }
+
+    // MARK: - Launch at Login (SMAppService)
+
+    var isRunningFromAppBundle: Bool {
+        Bundle.main.bundleURL.pathExtension.lowercased() == "app"
+    }
+
+    var isLaunchAtLoginEnabled: Bool {
+        launchAtLoginStatus == .enabled
+    }
+
+    var launchAtLoginRequiresApproval: Bool {
+        launchAtLoginStatus == .requiresApproval
+    }
+
+    func refreshLaunchAtLoginStatus() {
+        guard isRunningFromAppBundle else {
+            launchAtLoginStatus = .notRegistered
+            return
+        }
+        launchAtLoginStatus = SMAppService.mainApp.status
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        guard isRunningFromAppBundle else {
+            statusNotice = "Launch at Login requires running NbaTuiMenuBar.app (unavailable in swift run)."
+            refreshLaunchAtLoginStatus()
+            return
+        }
+
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            statusNotice = nil
+        } catch {
+            statusNotice = "Could not update Launch at Login: \(error.localizedDescription)"
+        }
+        refreshLaunchAtLoginStatus()
+    }
+
+    func toggleLaunchAtLogin() {
+        setLaunchAtLogin(!isLaunchAtLoginEnabled)
+    }
+
+    func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 
     func updateRepoPath(_ newPath: String) {
@@ -278,7 +767,7 @@ final class MenubarModel {
         let orderedGames = liveGames + scheduledGames + finalGames
         guard !orderedGames.isEmpty else { return }
 
-        let dateLabel = Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let dateLabel = GameTimeFormatter.headerDateLabel(for: selectedDate)
         var lines = ["NBA · \(dateLabel)"]
 
         for game in orderedGames {
@@ -288,8 +777,7 @@ final class MenubarModel {
                 let status = Self.liveStatusText(for: game)
                 lines.append("\(away) \(game.awayTeam.score) – \(game.homeTeam.score) \(home) (\(status))")
             } else if game.isFinal {
-                let rawFinal = game.gameStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
-                let status = rawFinal.isEmpty ? "Final" : rawFinal
+                let status = Self.finalStatusText(for: game)
                 lines.append("\(away) \(game.awayTeam.score) – \(game.homeTeam.score) \(home) (\(status))")
             } else {
                 let tipOff = GameTimeFormatter.formattedScheduledTime(for: game)
@@ -306,6 +794,18 @@ final class MenubarModel {
         let logURL = BackendSupervisor.logFileURL
         guard FileManager.default.fileExists(atPath: logURL.path) else { return }
         NSWorkspace.shared.open(logURL)
+    }
+
+    func revealBackendLog() {
+        let logURL = BackendSupervisor.logFileURL
+        if FileManager.default.fileExists(atPath: logURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([logURL])
+        } else {
+            let dirURL = logURL.deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: dirURL.path) {
+                NSWorkspace.shared.open(dirURL)
+            }
+        }
     }
 
     func quitApp() {
@@ -338,6 +838,12 @@ final class MenubarModel {
     private func handleWillTerminate() {
         pollingTask?.cancel()
         pollingTask = nil
+        dateFetchTask?.cancel()
+        dateFetchTask = nil
+        detailPollingTask?.cancel()
+        detailPollingTask = nil
+        standingsFetchTask?.cancel()
+        standingsFetchTask = nil
 
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)

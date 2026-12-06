@@ -4,17 +4,20 @@ import SwiftUI
 struct AppKitMenuItem {
     let title: String
     let isEnabled: @MainActor () -> Bool
+    let isChecked: @MainActor () -> Bool
     let keyEquivalent: String
     let action: @MainActor () -> Void
 
     init(
         title: String,
         isEnabled: @escaping @MainActor () -> Bool = { true },
+        isChecked: @escaping @MainActor () -> Bool = { false },
         keyEquivalent: String = "",
         action: @escaping @MainActor () -> Void
     ) {
         self.title = title
         self.isEnabled = isEnabled
+        self.isChecked = isChecked
         self.keyEquivalent = keyEquivalent
         self.action = action
     }
@@ -78,6 +81,7 @@ struct AppKitMenuButton: NSViewRepresentable {
                     menuItem.target = self
                     menuItem.tag = index
                     menuItem.isEnabled = command.isEnabled()
+                    menuItem.state = command.isChecked() ? .on : .off
                     menu.addItem(menuItem)
                 }
             }

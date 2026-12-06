@@ -4,6 +4,11 @@ import SwiftUI
 struct GameRowView: View {
     let game: Game
     let favoriteTricode: String
+    var isPinned: Bool = false
+    var onTogglePin: (() -> Void)? = nil
+    var onSelect: (() -> Void)? = nil
+
+    @Environment(\.colorScheme) private var colorScheme
 
     private var isFavoriteMatchup: Bool {
         game.involves(tricode: favoriteTricode)
@@ -17,38 +22,69 @@ struct GameRowView: View {
         game.isFinal && game.homeTeam.score > game.awayTeam.score
     }
 
+    private var borderColor: Color {
+        if isFavoriteMatchup {
+            return Color.yellow.opacity(0.65)
+        }
+        if isPinned {
+            return Color.accentColor.opacity(0.65)
+        }
+        if game.isLive {
+            return Color.red.opacity(0.28)
+        }
+        return Color.primary.opacity(0.08)
+    }
+
+    private var borderWidth: CGFloat {
+        (isFavoriteMatchup || isPinned) ? 1.5 : 1
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        let barColors = NBATeams.resolvedBarColors(
+            awayTricode: game.awayTeam.teamTricode,
+            homeTricode: game.homeTeam.teamTricode,
+            colorScheme: colorScheme
+        )
+
+        HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
                 teamLine(
                     team: game.awayTeam,
                     isHome: false,
-                    isEmphasized: !game.isFinal || awayWon
+                    isEmphasized: !game.isFinal || awayWon,
+                    barColor: barColors.away,
+                    score: game.isScheduled ? nil : game.awayTeam.score
                 )
                 teamLine(
                     team: game.homeTeam,
                     isHome: true,
-                    isEmphasized: !game.isFinal || homeWon
+                    isEmphasized: !game.isFinal || homeWon,
+                    barColor: barColors.home,
+                    score: game.isScheduled ? nil : game.homeTeam.score
                 )
             }
-
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             rightStatusView
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(game.isLive ? Color.red.opacity(0.05) : Color.clear)
+                )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(
-                    isFavoriteMatchup ? Color.yellow.opacity(0.65) : Color.primary.opacity(0.08),
-                    lineWidth: isFavoriteMatchup ? 1.5 : 1
-                )
+                .strokeBorder(borderColor, lineWidth: borderWidth)
         )
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onTapGesture {
+            onSelect?()
+        }
     }
 
     private func isFavoriteTeam(_ team: GameTeam) -> Bool {
@@ -56,8 +92,22 @@ struct GameRowView: View {
             && team.teamTricode.caseInsensitiveCompare(favoriteTricode) == .orderedSame
     }
 
-    private func teamLine(team: GameTeam, isHome: Bool, isEmphasized: Bool) -> some View {
+    private func teamLine(
+        team: GameTeam,
+        isHome: Bool,
+        isEmphasized: Bool,
+        barColor: Color,
+        score: Int?
+    ) -> some View {
         HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(barColor)
+                .frame(width: 3, height: 14)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                )
+
             if isHome {
                 Text("@")
                     .font(.caption2)
@@ -79,58 +129,85 @@ struct GameRowView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.yellow)
             }
+
+            Spacer(minLength: 4)
+
+            if let score {
+                Text("\(score)")
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(isEmphasized ? .primary : .secondary)
+                    .frame(minWidth: 28, alignment: .trailing)
+            }
+        }
+    }
+
+    private var rightStatusView: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            if let onTogglePin {
+                Button(action: onTogglePin) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.7))
+                        .frame(width: 20, height: 16, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
+            }
+
+            statusBadge
         }
     }
 
     @ViewBuilder
-    private var rightStatusView: some View {
+    private var statusBadge: some View {
         if game.isScheduled {
-            Text(GameTimeFormatter.formattedScheduledTime(for: game))
-                .font(.system(.caption, design: .default, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
-        } else {
-            VStack(alignment: .trailing, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text("\(game.awayTeam.score)")
-                        .foregroundStyle(awayWon || game.isLive ? .primary : .secondary)
-                    Text("–")
-                        .foregroundStyle(.tertiary)
-                    Text("\(game.homeTeam.score)")
-                        .foregroundStyle(homeWon || game.isLive ? .primary : .secondary)
-                }
-                .font(.system(.subheadline, design: .rounded, weight: .bold))
-                .monospacedDigit()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.06))
-                )
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(GameTimeFormatter.formattedScheduledTime(for: game))
+                    .font(.system(.caption2, design: .default, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
 
-                if game.isLive {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 6, height: 6)
-                        Text(MenubarModel.liveStatusText(for: game))
-                            .font(.caption2.weight(.medium))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    let finalLabel = game.gameStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Text(finalLabel.isEmpty ? "Final" : finalLabel)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                if let countdown = GameTimeFormatter.tipOffCountdown(for: game) {
+                    Text(countdown)
+                        .font(.caption2.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.orange)
                 }
             }
+        } else if game.isLive {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 5, height: 5)
+                Text(MenubarModel.liveStatusText(for: game))
+                    .font(.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.red.opacity(0.10))
+            )
+        } else {
+            Text(MenubarModel.finalStatusText(for: game))
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(0.05))
+                )
         }
     }
 }
