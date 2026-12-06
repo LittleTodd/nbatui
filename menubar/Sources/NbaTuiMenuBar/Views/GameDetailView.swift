@@ -321,7 +321,7 @@ struct GameDetailView: View {
                     let isCurrent = box.gameStatus == 2 && box.period == periodNum
                     Text(periodLabel(for: periodNum))
                         .font(.caption2.weight(isCurrent ? .bold : .semibold))
-                        .foregroundStyle(isCurrent ? .red : .tertiary)
+                        .foregroundStyle(isCurrent ? .red : .secondary)
                         .frame(maxWidth: .infinity)
                 }
 
