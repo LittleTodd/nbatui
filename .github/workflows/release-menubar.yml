@@ -1,0 +1,49 @@
+name: Release Menubar App
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "menubar/**"
+      - ".github/workflows/release-menubar.yml"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-menubar:
+    # Package.swift targets .macOS(.v26) and uses macOS 26 Liquid Glass APIs (.glassEffect),
+    # so macos-26 (with Xcode 26 / macOS 26 SDK) is required. Verified 2026-12-06:
+    # GitHub docs list macos-26 as a standard arm64 hosted runner label.
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Build release binary
+        working-directory: menubar
+        run: swift build -c release --arch arm64
+
+      - name: Bundle .app
+        working-directory: menubar
+        run: |
+          chmod +x Scripts/bundle.sh
+          ./Scripts/bundle.sh
+
+      - name: Archive .app bundle
+        run: |
+          mkdir -p artifacts
+          ditto -c -k --keepParent menubar/dist/NbaTuiMenuBar.app artifacts/NbaTuiMenuBar-macos-arm64.zip
+
+      - name: Upload .app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NbaTuiMenuBar-macos-arm64
+          path: |
+            menubar/dist/NbaTuiMenuBar.app
+            artifacts/NbaTuiMenuBar-macos-arm64.zip
