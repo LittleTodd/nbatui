@@ -7,13 +7,18 @@ struct MenuBarLabel: View {
     private static let basketballImage = LucideBasketballGlyph.templateNSImage(size: 18)
 
     var body: some View {
-        HStack(spacing: 5) {
+        let ticker = model.tickerText
+        HStack(spacing: ticker == nil ? 0 : 5) {
             Image(nsImage: Self.basketballImage)
                 .accessibilityHidden(true)
 
-            Text(model.tickerText)
-                .monospacedDigit()
-                .lineLimit(1)
+            if let ticker {
+                Text(ticker)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ticker ?? "NBA Scores")
     }
 }

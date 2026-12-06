@@ -22,13 +22,13 @@ struct GameRowView: View {
             VStack(alignment: .leading, spacing: 5) {
                 teamLine(
                     team: game.awayTeam,
-                    prefix: "@",
-                    isHighlighted: awayWon || (!game.isFinal && isFavoriteTeam(game.awayTeam))
+                    isHome: false,
+                    isEmphasized: !game.isFinal || awayWon
                 )
                 teamLine(
                     team: game.homeTeam,
-                    prefix: "vs",
-                    isHighlighted: homeWon || (!game.isFinal && isFavoriteTeam(game.homeTeam))
+                    isHome: true,
+                    isEmphasized: !game.isFinal || homeWon
                 )
             }
 
@@ -45,8 +45,8 @@ struct GameRowView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(
-                    isFavoriteMatchup ? Color.primary.opacity(0.24) : Color.primary.opacity(0.08),
-                    lineWidth: 1
+                    isFavoriteMatchup ? Color.yellow.opacity(0.65) : Color.primary.opacity(0.08),
+                    lineWidth: isFavoriteMatchup ? 1.5 : 1
                 )
         )
     }
@@ -56,28 +56,28 @@ struct GameRowView: View {
             && team.teamTricode.caseInsensitiveCompare(favoriteTricode) == .orderedSame
     }
 
-    private func teamLine(team: GameTeam, prefix: String, isHighlighted: Bool) -> some View {
+    private func teamLine(team: GameTeam, isHome: Bool, isEmphasized: Bool) -> some View {
         HStack(spacing: 6) {
+            if isHome {
+                Text("@")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
             Text(team.teamTricode)
                 .font(.system(.subheadline, design: .rounded, weight: .bold))
-                .foregroundStyle(isHighlighted || !game.isFinal ? .primary : .secondary)
+                .foregroundStyle(isEmphasized ? .primary : .secondary)
                 .frame(width: 34, alignment: .leading)
 
             Text(team.teamName.isEmpty ? team.teamCity : team.teamName)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isEmphasized ? .primary : .secondary)
                 .lineLimit(1)
 
             if isFavoriteTeam(team) {
                 Image(systemName: "star.fill")
                     .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-            }
-
-            if game.isScheduled && prefix == "@" {
-                Text("@")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.yellow)
             }
         }
     }

@@ -29,10 +29,20 @@ struct MenuBarPanel: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
-                    Text("NBA")
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    Text(headerDateText)
+                        .font(.system(.caption, design: .rounded, weight: .semibold))
+                        .lineLimit(1)
 
-                    if model.liveGameCount > 0 {
+                    Text("·")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+
+                    if !model.backendState.isRunning {
+                        Text(headerUnavailableText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if model.liveGameCount > 0 {
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(Color.red)
@@ -41,17 +51,24 @@ struct MenuBarPanel: View {
                                 .font(.caption.weight(.medium))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
-                    } else if model.backendState.isRunning {
-                        Text(model.games.isEmpty ? "Today" : "\(model.games.count) Games")
+                    } else if !model.hasLoadedOnce {
+                        Text("Loading…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(model.games.count == 1 ? "1 game" : "\(model.games.count) games")
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular, in: .capsule)
 
                 Spacer()
 
@@ -73,6 +90,7 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.isRefreshing)
+                .keyboardShortcut("r", modifiers: .command)
                 .contentShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .help("Refresh games")
@@ -85,31 +103,40 @@ struct MenuBarPanel: View {
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(",", modifiers: .command)
                 .contentShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .help(model.showingSettings ? "Close Settings" : "Settings")
 
-                AppKitMenuButton(
-                    showingSettings: model.showingSettings,
-                    onRefresh: {
-                        Task {
-                            await model.refresh()
-                        }
-                    },
-                    onToggleSettings: {
-                        model.showingSettings.toggle()
-                    },
-                    onOpenTui: {
-                        model.openNbaTui()
-                    },
-                    onQuit: {
-                        model.quitApp()
-                    }
-                )
+                AppKitMenuButton(entries: [
+                    .item(AppKitMenuItem(
+                        title: "Copy Today's Scores",
+                        isEnabled: { !model.games.isEmpty },
+                        action: { model.copyTodayScores() }
+                    )),
+                    .item(AppKitMenuItem(
+                        title: "Open Backend Log",
+                        isEnabled: { model.backendLogExists },
+                        action: { model.openBackendLog() }
+                    ))
+                ])
                 .frame(width: 28, height: 28)
                 .contentShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
             }
+        }
+    }
+
+    private var headerDateText: String {
+        Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    private var headerUnavailableText: String {
+        switch model.backendState {
+        case .idle, .starting:
+            return "Starting…"
+        case .running, .needsRepoPath, .invalidRepo, .missingVenv, .offline:
+            return "Offline"
         }
     }
 
@@ -122,7 +149,11 @@ struct MenuBarPanel: View {
         }
 
         if model.games.isEmpty {
-            emptyStateCard
+            if model.backendState.isRunning && !model.hasLoadedOnce {
+                loadingStateCard
+            } else {
+                emptyStateCard
+            }
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
@@ -159,6 +190,31 @@ struct MenuBarPanel: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
             .padding(.top, 2)
+    }
+
+    private var loadingStateCard: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Loading today's games…")
+                    .font(.subheadline.weight(.semibold))
+                Text("Fetching scoreboard from local service.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
     }
 
     private var emptyStateCard: some View {
@@ -275,6 +331,7 @@ struct MenuBarPanel: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut("o", modifiers: .command)
                 .contentShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
 
@@ -287,6 +344,7 @@ struct MenuBarPanel: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut("q", modifiers: .command)
                 .contentShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
             }

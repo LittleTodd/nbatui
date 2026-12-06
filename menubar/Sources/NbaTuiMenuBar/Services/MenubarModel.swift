@@ -39,6 +39,7 @@ final class MenubarModel {
 
     var games: [Game] = []
     var lastUpdated: Date?
+    var hasLoadedOnce: Bool = false
     var isRefreshing: Bool = false
     var showingSettings: Bool = false
     var backendState: BackendState = .idle
@@ -80,15 +81,15 @@ final class MenubarModel {
     // MARK: - Derived Game Lists
 
     var liveGames: [Game] {
-        games.filter(\.isLive).sorted(by: Self.sortByEarliestTipOff)
+        games.filter(\.isLive).sorted(by: sortForSection)
     }
 
     var scheduledGames: [Game] {
-        games.filter(\.isScheduled).sorted(by: Self.sortByEarliestTipOff)
+        games.filter(\.isScheduled).sorted(by: sortForSection)
     }
 
     var finalGames: [Game] {
-        games.filter(\.isFinal).sorted(by: Self.sortByEarliestTipOff)
+        games.filter(\.isFinal).sorted(by: sortForSection)
     }
 
     var liveGameCount: Int {
@@ -119,9 +120,9 @@ final class MenubarModel {
         return nil
     }
 
-    var tickerText: String {
+    var tickerText: String? {
         guard let game = selectedTickerGame else {
-            return "NBA"
+            return nil
         }
 
         if game.isLive {
@@ -147,16 +148,26 @@ final class MenubarModel {
                 periodLabel = "OT\(game.period - 4)"
             }
 
+            let isZeroOrEmptyClock = clock.isEmpty || clock == "0:00" || clock == "00:00"
+            if isZeroOrEmptyClock, !rawStatus.isEmpty {
+                return rawStatus
+            }
             if !clock.isEmpty {
                 return "\(periodLabel) \(clock)"
-            }
-            if !rawStatus.isEmpty {
-                return rawStatus
             }
             return periodLabel
         }
 
         return rawStatus.isEmpty ? "LIVE" : rawStatus
+    }
+
+    private func sortForSection(_ lhs: Game, _ rhs: Game) -> Bool {
+        let lhsFavorite = lhs.involves(tricode: favoriteTeamTricode)
+        let rhsFavorite = rhs.involves(tricode: favoriteTeamTricode)
+        if lhsFavorite != rhsFavorite {
+            return lhsFavorite
+        }
+        return Self.sortByEarliestTipOff(lhs, rhs)
     }
 
     private static func sortByEarliestTipOff(_ lhs: Game, _ rhs: Game) -> Bool {
@@ -233,6 +244,7 @@ final class MenubarModel {
             let fetched = try await dataClient.fetchTodayGames()
             games = fetched
             lastUpdated = Date()
+            hasLoadedOnce = true
             statusNotice = nil
         } catch {
             backendState = .offline(error.localizedDescription)
@@ -256,6 +268,44 @@ final class MenubarModel {
                 statusNotice = error.localizedDescription
             }
         }
+    }
+
+    var backendLogExists: Bool {
+        FileManager.default.fileExists(atPath: BackendSupervisor.logFileURL.path)
+    }
+
+    func copyTodayScores() {
+        let orderedGames = liveGames + scheduledGames + finalGames
+        guard !orderedGames.isEmpty else { return }
+
+        let dateLabel = Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        var lines = ["NBA · \(dateLabel)"]
+
+        for game in orderedGames {
+            let away = game.awayTeam.teamTricode
+            let home = game.homeTeam.teamTricode
+            if game.isLive {
+                let status = Self.liveStatusText(for: game)
+                lines.append("\(away) \(game.awayTeam.score) – \(game.homeTeam.score) \(home) (\(status))")
+            } else if game.isFinal {
+                let rawFinal = game.gameStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let status = rawFinal.isEmpty ? "Final" : rawFinal
+                lines.append("\(away) \(game.awayTeam.score) – \(game.homeTeam.score) \(home) (\(status))")
+            } else {
+                let tipOff = GameTimeFormatter.formattedScheduledTime(for: game)
+                lines.append("\(away) @ \(home) (\(tipOff))")
+            }
+        }
+
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+
+    func openBackendLog() {
+        let logURL = BackendSupervisor.logFileURL
+        guard FileManager.default.fileExists(atPath: logURL.path) else { return }
+        NSWorkspace.shared.open(logURL)
     }
 
     func quitApp() {

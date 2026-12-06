@@ -1,21 +1,35 @@
 import AppKit
 import SwiftUI
 
+struct AppKitMenuItem {
+    let title: String
+    let isEnabled: @MainActor () -> Bool
+    let keyEquivalent: String
+    let action: @MainActor () -> Void
+
+    init(
+        title: String,
+        isEnabled: @escaping @MainActor () -> Bool = { true },
+        keyEquivalent: String = "",
+        action: @escaping @MainActor () -> Void
+    ) {
+        self.title = title
+        self.isEnabled = isEnabled
+        self.keyEquivalent = keyEquivalent
+        self.action = action
+    }
+}
+
+enum AppKitMenuEntry {
+    case item(AppKitMenuItem)
+    case separator
+}
+
 struct AppKitMenuButton: NSViewRepresentable {
-    let showingSettings: Bool
-    let onRefresh: () -> Void
-    let onToggleSettings: () -> Void
-    let onOpenTui: () -> Void
-    let onQuit: () -> Void
+    let entries: [AppKitMenuEntry]
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(
-            showingSettings: showingSettings,
-            onRefresh: onRefresh,
-            onToggleSettings: onToggleSettings,
-            onOpenTui: onOpenTui,
-            onQuit: onQuit
-        )
+        Coordinator(entries: entries)
     }
 
     func makeNSView(context: Context) -> NSButton {
@@ -31,92 +45,50 @@ struct AppKitMenuButton: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSButton, context: Context) {
-        context.coordinator.showingSettings = showingSettings
-        context.coordinator.onRefresh = onRefresh
-        context.coordinator.onToggleSettings = onToggleSettings
-        context.coordinator.onOpenTui = onOpenTui
-        context.coordinator.onQuit = onQuit
+        context.coordinator.entries = entries
     }
 
     @MainActor
     final class Coordinator: NSObject {
-        var showingSettings: Bool
-        var onRefresh: () -> Void
-        var onToggleSettings: () -> Void
-        var onOpenTui: () -> Void
-        var onQuit: () -> Void
+        var entries: [AppKitMenuEntry]
+        private var currentActions: [@MainActor () -> Void] = []
 
-        init(
-            showingSettings: Bool,
-            onRefresh: @escaping () -> Void,
-            onToggleSettings: @escaping () -> Void,
-            onOpenTui: @escaping () -> Void,
-            onQuit: @escaping () -> Void
-        ) {
-            self.showingSettings = showingSettings
-            self.onRefresh = onRefresh
-            self.onToggleSettings = onToggleSettings
-            self.onOpenTui = onOpenTui
-            self.onQuit = onQuit
+        init(entries: [AppKitMenuEntry]) {
+            self.entries = entries
         }
 
         @objc func handleClick(_ sender: NSButton) {
             let menu = NSMenu()
+            menu.autoenablesItems = false
+            currentActions.removeAll()
 
-            let refreshItem = NSMenuItem(
-                title: "Refresh",
-                action: #selector(triggerRefresh),
-                keyEquivalent: "r"
-            )
-            refreshItem.target = self
-            menu.addItem(refreshItem)
+            for entry in entries {
+                switch entry {
+                case .separator:
+                    menu.addItem(.separator())
+                case let .item(command):
+                    let index = currentActions.count
+                    currentActions.append(command.action)
 
-            let settingsTitle = showingSettings ? "Back to Games" : "Settings"
-            let settingsItem = NSMenuItem(
-                title: settingsTitle,
-                action: #selector(triggerToggleSettings),
-                keyEquivalent: ","
-            )
-            settingsItem.target = self
-            menu.addItem(settingsItem)
-
-            menu.addItem(.separator())
-
-            let openTuiItem = NSMenuItem(
-                title: "Open nbatui",
-                action: #selector(triggerOpenTui),
-                keyEquivalent: "o"
-            )
-            openTuiItem.target = self
-            menu.addItem(openTuiItem)
-
-            menu.addItem(.separator())
-
-            let quitItem = NSMenuItem(
-                title: "Quit",
-                action: #selector(triggerQuit),
-                keyEquivalent: "q"
-            )
-            quitItem.target = self
-            menu.addItem(quitItem)
+                    let menuItem = NSMenuItem(
+                        title: command.title,
+                        action: #selector(triggerItem(_:)),
+                        keyEquivalent: command.keyEquivalent
+                    )
+                    menuItem.target = self
+                    menuItem.tag = index
+                    menuItem.isEnabled = command.isEnabled()
+                    menu.addItem(menuItem)
+                }
+            }
 
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
         }
 
-        @objc private func triggerRefresh() {
-            onRefresh()
-        }
-
-        @objc private func triggerToggleSettings() {
-            onToggleSettings()
-        }
-
-        @objc private func triggerOpenTui() {
-            onOpenTui()
-        }
-
-        @objc private func triggerQuit() {
-            onQuit()
+        @objc private func triggerItem(_ sender: NSMenuItem) {
+            let index = sender.tag
+            guard currentActions.indices.contains(index) else { return }
+            currentActions[index]()
         }
     }
 }
