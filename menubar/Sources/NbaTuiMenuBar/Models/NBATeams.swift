@@ -69,7 +69,7 @@ enum NBATeams {
     private static let darkCardSurface = RGBColorComponents(hex: "#232325")!
 
     static let all: [NBATeam] = [
-        NBATeam(id: 1610612737, tricode: "ATL", city: "Atlanta", name: "Hawks", primaryHex: "#E03A3E", secondaryHex: "#FFCD00"),
+        NBATeam(id: 1610612737, tricode: "ATL", city: "Atlanta", name: "Hawks", primaryHex: "#C1D32F", secondaryHex: "#FFCD00"),
         NBATeam(id: 1610612738, tricode: "BOS", city: "Boston", name: "Celtics", primaryHex: "#007A33", secondaryHex: "#FFFFFF"),
         NBATeam(id: 1610612751, tricode: "BKN", city: "Brooklyn", name: "Nets", primaryHex: "#000000", secondaryHex: "#FFFFFF"),
         NBATeam(id: 1610612766, tricode: "CHA", city: "Charlotte", name: "Hornets", primaryHex: "#1D1160", secondaryHex: "#FFFFFF"),
