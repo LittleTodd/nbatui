@@ -99,12 +99,12 @@ final class BackendSupervisor {
         let mainPyPath = rootURL.appendingPathComponent("data-service/main.py").path
 
         guard fm.fileExists(atPath: mainPyPath) else {
-            return .invalidRepo(expanded)
+            return .invalidRepo(repoPath: expanded)
         }
 
         let venvPythonPath = rootURL.appendingPathComponent("data-service/venv/bin/python3").path
         guard fm.isExecutableFile(atPath: venvPythonPath) else {
-            return .missingVenv(expanded)
+            return .missingVenv(repoPath: expanded)
         }
 
         return .valid(repoPath: expanded)
