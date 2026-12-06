@@ -2,11 +2,6 @@ name: Release Menubar App
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - "menubar/**"
-      - ".github/workflows/release-menubar.yml"
     tags:
       - "v*"
   workflow_dispatch:
