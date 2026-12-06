@@ -41,3 +41,7 @@ menubar/
     ├── Services/                  # NbaDataClient, BackendSupervisor, MenubarModel, GameTimeFormatter
     └── Views/                     # MenuBarLabel, MenuBarPanel, GameRowView, SettingsPanelView, AppKitMenuButton
 ```
+
+## Icon
+
+Menubar icon: Lucide Lab `basketball` (`Assets/lucide-lab-basketball.svg`), ISC License, Lucide Contributors.

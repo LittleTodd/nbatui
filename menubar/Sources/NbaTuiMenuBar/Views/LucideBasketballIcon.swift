@@ -1,0 +1,146 @@
+import AppKit
+import SwiftUI
+
+enum LucideBasketballGlyph {
+    static let viewBoxSize: CGFloat = 24
+    static let strokeWidth: CGFloat = 2
+
+    static func makeCGPath(in rect: CGRect) -> CGPath {
+        let side = min(rect.width, rect.height)
+        guard side > 0 else {
+            return CGMutablePath()
+        }
+
+        let scale = side / viewBoxSize
+        let offsetX = rect.minX + (rect.width - side) / 2
+        let offsetY = rect.minY + (rect.height - side) / 2
+
+        let path = CGMutablePath()
+
+        // <circle cx="12" cy="12" r="10"/>
+        path.addEllipse(in: CGRect(
+            x: offsetX + 2 * scale,
+            y: offsetY + 2 * scale,
+            width: 20 * scale,
+            height: 20 * scale
+        ))
+
+        // M2.1 13.4 A10.1 10.1 0 0 0 13.4 2.1
+        addCircularSVGArc(
+            to: path,
+            from: CGPoint(x: 2.1, y: 13.4),
+            to: CGPoint(x: 13.4, y: 2.1),
+            radius: 10.1,
+            largeArc: false,
+            sweep: false,
+            scale: scale,
+            offsetX: offsetX,
+            offsetY: offsetY
+        )
+
+        // M5 4.9 l14 14.2 -> (5.0, 4.9) to (19.0, 19.1)
+        path.move(to: CGPoint(x: offsetX + 5.0 * scale, y: offsetY + 4.9 * scale))
+        path.addLine(to: CGPoint(x: offsetX + 19.0 * scale, y: offsetY + 19.1 * scale))
+
+        // m2.9-8.5 a10.1 10.1 0 0 0-11.3 11.3 -> (21.9, 10.6) to (10.6, 21.9)
+        addCircularSVGArc(
+            to: path,
+            from: CGPoint(x: 21.9, y: 10.6),
+            to: CGPoint(x: 10.6, y: 21.9),
+            radius: 10.1,
+            largeArc: false,
+            sweep: false,
+            scale: scale,
+            offsetX: offsetX,
+            offsetY: offsetY
+        )
+
+        return path.copy() ?? path
+    }
+
+    @MainActor
+    static func templateNSImage(size: CGFloat = 18) -> NSImage {
+        let imageSize = NSSize(width: size, height: size)
+        let image = NSImage(size: imageSize, flipped: true) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else {
+                return false
+            }
+            let side = min(rect.width, rect.height)
+            guard side > 0 else {
+                return false
+            }
+            let scale = side / viewBoxSize
+            let cgPath = makeCGPath(in: rect)
+
+            context.saveGState()
+            context.addPath(cgPath)
+            context.setStrokeColor(CGColor(gray: 0, alpha: 1))
+            context.setLineWidth(strokeWidth * scale)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.strokePath()
+            context.restoreGState()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    private static func addCircularSVGArc(
+        to path: CGMutablePath,
+        from start: CGPoint,
+        to end: CGPoint,
+        radius: CGFloat,
+        largeArc: Bool,
+        sweep: Bool,
+        scale: CGFloat,
+        offsetX: CGFloat,
+        offsetY: CGFloat
+    ) {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let distance = hypot(dx, dy)
+        guard distance > 0, radius > 0 else { return }
+
+        let effectiveRadius = max(radius, distance / 2)
+        let halfChord = distance / 2
+        let offset = sqrt(max(0, effectiveRadius * effectiveRadius - halfChord * halfChord))
+
+        let midX = (start.x + end.x) / 2
+        let midY = (start.y + end.y) / 2
+        let normalX = -dy / distance
+        let normalY = dx / distance
+        let sign: CGFloat = (largeArc != sweep) ? 1 : -1
+
+        let centerX = midX + sign * offset * normalX
+        let centerY = midY + sign * offset * normalY
+
+        let startAngle = atan2(start.y - centerY, start.x - centerX)
+        let endAngle = atan2(end.y - centerY, end.x - centerX)
+
+        let scaledCenter = CGPoint(
+            x: offsetX + centerX * scale,
+            y: offsetY + centerY * scale
+        )
+        let scaledRadius = effectiveRadius * scale
+        let arcStart = CGPoint(
+            x: scaledCenter.x + scaledRadius * cos(startAngle),
+            y: scaledCenter.y + scaledRadius * sin(startAngle)
+        )
+
+        path.move(to: arcStart)
+        path.addArc(
+            center: scaledCenter,
+            radius: scaledRadius,
+            startAngle: startAngle,
+            endAngle: endAngle,
+            clockwise: !sweep
+        )
+    }
+}
+
+struct LucideBasketballIcon: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(LucideBasketballGlyph.makeCGPath(in: rect))
+    }
+}
