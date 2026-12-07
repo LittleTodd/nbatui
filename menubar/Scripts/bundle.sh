@@ -27,6 +27,11 @@ chmod +x "$MACOS_DIR/NbaTuiMenuBar"
 cp "$ROOT_DIR/AppBundle/Info.plist" "$CONTENTS_DIR/Info.plist"
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
+RESOURCE_BUNDLE="$BIN_DIR/NbaTuiMenuBar_NbaTuiMenuBar.bundle"
+if [[ -d "$RESOURCE_BUNDLE" ]]; then
+    cp -R "$RESOURCE_BUNDLE" "$RESOURCES_DIR/"
+fi
+
 SIGN_ID="${SIGN_IDENTITY:--}"
 codesign --force --sign "$SIGN_ID" "$APP_BUNDLE"
 

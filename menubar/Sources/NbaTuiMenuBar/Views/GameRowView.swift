@@ -1,6 +1,28 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+private enum TeamLogoCache {
+    private static let cache = NSCache<NSString, NSImage>()
+
+    static func image(forTricode tricode: String) -> NSImage? {
+        let key = tricode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !key.isEmpty else { return nil }
+
+        if let cached = cache.object(forKey: key as NSString) {
+            return cached
+        }
+
+        guard let url = Bundle.module.url(forResource: key, withExtension: "svg", subdirectory: "Logos"),
+              let image = NSImage(contentsOf: url) else {
+            return nil
+        }
+
+        cache.setObject(image, forKey: key as NSString)
+        return image
+    }
+}
+
 struct GameRowView: View {
     let game: Game
     let favoriteTricode: String
@@ -24,7 +46,7 @@ struct GameRowView: View {
 
     private var borderColor: Color {
         if isFavoriteMatchup {
-            return Color.yellow.opacity(0.65)
+            return Color.yellow.opacity(0.45)
         }
         if isPinned {
             return Color.accentColor.opacity(0.65)
@@ -40,11 +62,8 @@ struct GameRowView: View {
     }
 
     var body: some View {
-        let barColors = NBATeams.resolvedBarColors(
-            awayTricode: game.awayTeam.teamTricode,
-            homeTricode: game.homeTeam.teamTricode,
-            colorScheme: colorScheme
-        )
+        let homeAccentColor = NBATeams.team(forTricode: game.homeTeam.teamTricode)?.primaryColor ?? .secondary
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
@@ -52,14 +71,12 @@ struct GameRowView: View {
                     team: game.awayTeam,
                     isHome: false,
                     isEmphasized: !game.isFinal || awayWon,
-                    barColor: barColors.away,
                     score: game.isScheduled ? nil : game.awayTeam.score
                 )
                 teamLine(
                     team: game.homeTeam,
                     isHome: true,
                     isEmphasized: !game.isFinal || homeWon,
-                    barColor: barColors.home,
                     score: game.isScheduled ? nil : game.homeTeam.score
                 )
             }
@@ -68,20 +85,57 @@ struct GameRowView: View {
             rightStatusView
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(game.isLive ? Color.red.opacity(0.05) : Color.clear)
+            ZStack {
+                cardShape
+                    .fill(Color(nsColor: .controlBackgroundColor))
+
+                LinearGradient(
+                    colors: [
+                        Color.clear,
+                        homeAccentColor.opacity(colorScheme == .dark ? 0.12 : 0.06)
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
                 )
+
+                if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
+                    HStack {
+                        Spacer()
+                        Image(nsImage: homeLogo)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 82, height: 82)
+                            .opacity(colorScheme == .dark ? 0.17 : 0.12)
+                            .mask(
+                                LinearGradient(
+                                    stops: [
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .black.opacity(0.6), location: 0.4),
+                                        .init(color: .black, location: 1.0)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .offset(x: -36, y: 2)
+                    }
+                    .allowsHitTesting(false)
+                }
+
+                if game.isLive {
+                    cardShape
+                        .fill(Color.red.opacity(0.05))
+                }
+            }
+            .clipShape(cardShape)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            cardShape
                 .strokeBorder(borderColor, lineWidth: borderWidth)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(cardShape)
         .onTapGesture {
             onSelect?()
         }
@@ -92,35 +146,30 @@ struct GameRowView: View {
             && team.teamTricode.caseInsensitiveCompare(favoriteTricode) == .orderedSame
     }
 
+    private func displayName(for team: GameTeam) -> String {
+        if !team.teamName.isEmpty {
+            return team.teamName
+        }
+        if !team.teamCity.isEmpty {
+            return team.teamCity
+        }
+        return team.teamTricode
+    }
+
     private func teamLine(
         team: GameTeam,
         isHome: Bool,
         isEmphasized: Bool,
-        barColor: Color,
         score: Int?
     ) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(barColor)
-                .frame(width: 3, height: 14)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-                )
+            Text(isHome ? "@" : "")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(width: 12, alignment: .center)
 
-            if isHome {
-                Text("@")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-
-            Text(team.teamTricode)
-                .font(.system(.subheadline, design: .rounded, weight: .bold))
-                .foregroundStyle(isEmphasized ? .primary : .secondary)
-                .frame(width: 34, alignment: .leading)
-
-            Text(team.teamName.isEmpty ? team.teamCity : team.teamName)
-                .font(.caption)
+            Text(displayName(for: team))
+                .font(.system(.subheadline, design: .rounded, weight: isEmphasized ? .semibold : .medium))
                 .foregroundStyle(isEmphasized ? .primary : .secondary)
                 .lineLimit(1)
 

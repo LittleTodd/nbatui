@@ -14,7 +14,10 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
-            name: "NbaTuiMenuBar"
+            name: "NbaTuiMenuBar",
+            resources: [
+                .copy("Resources/Logos")
+            ]
         )
     ]
 )
