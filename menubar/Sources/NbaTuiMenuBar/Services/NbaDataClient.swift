@@ -44,7 +44,7 @@ final class NbaDataClient: Sendable {
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 return false
             }
-            let decoded = try JSONDecoder().decode(HealthResponse.self, from: data)
+            let decoded = try Self.decoder.decode(HealthResponse.self, from: data)
             return decoded.status == "ok"
         } catch {
             return false
@@ -90,9 +90,11 @@ final class NbaDataClient: Sendable {
         }
 
         do {
-            return try JSONDecoder().decode(Response.self, from: data)
+            return try Self.decoder.decode(Response.self, from: data)
         } catch {
             throw NbaDataClientError.decodingFailed(error.localizedDescription)
         }
     }
+
+    private static let decoder = JSONDecoder()
 }

@@ -79,6 +79,8 @@ struct GameDetailView: View {
             colorScheme: colorScheme
         )
 
+        let needsScrollFade = detailContentHeight > 460
+        let scrollBottomPadding: CGFloat = needsScrollFade ? 18 : 2
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 matchupHeaderCard
@@ -90,18 +92,20 @@ struct GameDetailView: View {
                 }
             }
             .padding(.top, 2)
-            .padding(.bottom, detailContentHeight > 460 ? 18 : 2)
             .onGeometryChange(for: CGFloat.self) { geometry in
-                geometry.size.height
+                ceil(geometry.size.height)
             } action: { newHeight in
-                detailContentHeight = newHeight
+                if abs(newHeight - detailContentHeight) > 0.5 {
+                    detailContentHeight = newHeight
+                }
             }
+            .padding(.bottom, scrollBottomPadding)
         }
         .scrollIndicators(.hidden)
-        .frame(height: detailContentHeight > 0 ? min(detailContentHeight, 460) : nil)
+        .frame(height: detailContentHeight > 0 ? min(detailContentHeight + scrollBottomPadding, 460) : nil)
         .frame(maxHeight: 460)
         .mask {
-            if detailContentHeight > 460 {
+            if needsScrollFade {
                 VStack(spacing: 0) {
                     Color.black
                     LinearGradient(
@@ -202,6 +206,9 @@ struct GameDetailView: View {
                         withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
                             isLivePulsing = true
                         }
+                    }
+                    .onDisappear {
+                        isLivePulsing = false
                     }
                 Text(MenubarModel.liveStatusText(for: current))
                     .font(.caption2.weight(.semibold))

@@ -238,6 +238,9 @@ struct GameRowView: View {
                             isLivePulsing = true
                         }
                     }
+                    .onDisappear {
+                        isLivePulsing = false
+                    }
                 Text(MenubarModel.liveStatusText(for: game))
                     .font(.caption2.weight(.semibold))
                     .monospacedDigit()

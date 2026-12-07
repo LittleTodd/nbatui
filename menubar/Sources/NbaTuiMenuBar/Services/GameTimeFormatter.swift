@@ -1,54 +1,74 @@
 import Foundation
 
-enum GameTimeFormatter {
-    /// Resolves the tip-off instant for a game using `gameTimeUTC` (ignoring placeholder
-    /// midnight timestamps like `T00:00:00`) or by parsing `"h:mm a ET"` from `gameStatusText`
-    /// in `America/New_York` anchored to `localDate` (or the `gameTimeUTC` date prefix).
-    static func tipOffDate(for game: Game) -> Date? {
-        if let utcString = game.gameTimeUTC?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !utcString.isEmpty,
-           !isMidnightDatePlaceholder(utcString),
-           let parsedUTC = parseISO8601UTC(utcString) {
-            return parsedUTC
+private final class GameTimeFormatterCache: @unchecked Sendable {
+    static let shared = GameTimeFormatterCache()
+
+    private let lock = NSLock()
+    private let isoFractional: ISO8601DateFormatter
+    private let isoStandard: ISO8601DateFormatter
+    private let localDateFormatter: DateFormatter
+    private let scheduledTimeFormatter: DateFormatter
+    private let etTimeRegex: NSRegularExpression?
+    private let easternTimeZone: TimeZone?
+    private let easternCalendar: Calendar?
+
+    private var tipOffCache: [String: Date?] = [:]
+    private var headerDateCache: [String: String] = [:]
+
+    private init() {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.isoFractional = fractional
+
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        self.isoStandard = standard
+
+        let localFmt = DateFormatter()
+        localFmt.locale = Locale(identifier: "en_US_POSIX")
+        localFmt.timeZone = TimeZone.current
+        localFmt.dateFormat = "yyyy-MM-dd"
+        self.localDateFormatter = localFmt
+
+        let timeFmt = DateFormatter()
+        timeFmt.locale = Locale.current
+        timeFmt.timeZone = TimeZone.current
+        timeFmt.dateStyle = .none
+        timeFmt.timeStyle = .short
+        self.scheduledTimeFormatter = timeFmt
+
+        self.etTimeRegex = try? NSRegularExpression(
+            pattern: #"(\d{1,2}):(\d{2})\s*(am|pm)\s*et"#,
+            options: [.caseInsensitive]
+        )
+
+        if let tz = TimeZone(identifier: "America/New_York") {
+            self.easternTimeZone = tz
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = tz
+            self.easternCalendar = cal
+        } else {
+            self.easternTimeZone = nil
+            self.easternCalendar = nil
         }
-
-        let anchorDate: String? = {
-            if let local = game.localDate?.trimmingCharacters(in: .whitespacesAndNewlines),
-               local.count >= 10 {
-                return String(local.prefix(10))
-            }
-            if let utc = game.gameTimeUTC?.trimmingCharacters(in: .whitespacesAndNewlines),
-               utc.count >= 10 {
-                return String(utc.prefix(10))
-            }
-            return nil
-        }()
-
-        guard let anchorDate else { return nil }
-        return parseETTime(game.gameStatusText, anchoredToDate: anchorDate)
     }
 
-    /// Formats a scheduled game's tip-off time in `TimeZone.current`, falling back to raw `gameStatusText`.
-    static func formattedScheduledTime(for game: Game) -> String {
-        if let date = tipOffDate(for: game) {
-            let formatter = DateFormatter()
-            formatter.locale = Locale.current
-            formatter.timeZone = TimeZone.current
-            formatter.dateStyle = .none
-            formatter.timeStyle = .short
-            return formatter.string(from: date)
+    func parseISO8601UTC(_ utcString: String) -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let date = isoFractional.date(from: utcString) {
+            return date
         }
-
-        let raw = game.gameStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return raw.isEmpty ? "TBD" : raw
+        return isoStandard.date(from: utcString)
     }
 
-    static func parseETTime(_ statusText: String, anchoredToDate dateString: String) -> Date? {
-        let trimmedStatus = statusText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedStatus.isEmpty, dateString.count >= 10 else { return nil }
+    func parseETTime(_ trimmedStatus: String, anchoredToDate dateString: String) -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
 
-        let pattern = #"(\d{1,2}):(\d{2})\s*(am|pm)\s*et"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+        guard let regex = etTimeRegex,
+              let easternTimeZone,
+              let calendar = easternCalendar else {
             return nil
         }
 
@@ -70,17 +90,13 @@ enum GameTimeFormatter {
             hour = 0
         }
 
-        let dateParts = String(dateString.prefix(10)).split(separator: "-")
+        let dateParts = dateString.prefix(10).split(separator: "-")
         guard dateParts.count == 3,
               let year = Int(dateParts[0]),
               let month = Int(dateParts[1]),
-              let day = Int(dateParts[2]),
-              let easternTimeZone = TimeZone(identifier: "America/New_York") else {
+              let day = Int(dateParts[2]) else {
             return nil
         }
-
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = easternTimeZone
 
         var components = DateComponents()
         components.calendar = calendar
@@ -95,30 +111,129 @@ enum GameTimeFormatter {
         return calendar.date(from: components)
     }
 
+    func cachedTipOffDate(key: String, compute: () -> Date?) -> Date? {
+        lock.lock()
+        if let existing = tipOffCache[key] {
+            lock.unlock()
+            return existing
+        }
+        lock.unlock()
+
+        let resolved = compute()
+
+        lock.lock()
+        if tipOffCache.count >= 512 {
+            tipOffCache.removeAll(keepingCapacity: true)
+        }
+        tipOffCache[key] = resolved
+        lock.unlock()
+        return resolved
+    }
+
+    func formatScheduledTime(_ date: Date) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let currentTZ = TimeZone.current
+        if scheduledTimeFormatter.timeZone != currentTZ {
+            scheduledTimeFormatter.timeZone = currentTZ
+        }
+        let currentLocale = Locale.current
+        if scheduledTimeFormatter.locale != currentLocale {
+            scheduledTimeFormatter.locale = currentLocale
+        }
+        return scheduledTimeFormatter.string(from: date)
+    }
+
+    func localDateString(for date: Date) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let currentTZ = TimeZone.current
+        if localDateFormatter.timeZone != currentTZ {
+            localDateFormatter.timeZone = currentTZ
+        }
+        return localDateFormatter.string(from: date)
+    }
+
+    func headerDateLabel(for date: Date) -> String {
+        let dayKey = "\(localDateString(for: date))|\(Locale.current.identifier)"
+        lock.lock()
+        if let cached = headerDateCache[dayKey] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        let formatted = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+
+        lock.lock()
+        if headerDateCache.count >= 128 {
+            headerDateCache.removeAll(keepingCapacity: true)
+        }
+        headerDateCache[dayKey] = formatted
+        lock.unlock()
+        return formatted
+    }
+}
+
+enum GameTimeFormatter {
+    /// Resolves the tip-off instant for a game using `gameTimeUTC` (ignoring placeholder
+    /// midnight timestamps like `T00:00:00`) or by parsing `"h:mm a ET"` from `gameStatusText`
+    /// in `America/New_York` anchored to `localDate` (or the `gameTimeUTC` date prefix).
+    static func tipOffDate(for game: Game) -> Date? {
+        let key = "\(game.gameTimeUTC ?? "")|\(game.localDate ?? "")|\(game.gameStatusText)"
+        return GameTimeFormatterCache.shared.cachedTipOffDate(key: key) {
+            if let utcString = game.gameTimeUTC?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !utcString.isEmpty,
+               !isMidnightDatePlaceholder(utcString),
+               let parsedUTC = parseISO8601UTC(utcString) {
+                return parsedUTC
+            }
+
+            let anchorDate: String? = {
+                if let local = game.localDate?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   local.count >= 10 {
+                    return String(local.prefix(10))
+                }
+                if let utc = game.gameTimeUTC?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   utc.count >= 10 {
+                    return String(utc.prefix(10))
+                }
+                return nil
+            }()
+
+            guard let anchorDate else { return nil }
+            return parseETTime(game.gameStatusText, anchoredToDate: anchorDate)
+        }
+    }
+
+    /// Formats a scheduled game's tip-off time in `TimeZone.current`, falling back to raw `gameStatusText`.
+    static func formattedScheduledTime(for game: Game) -> String {
+        if let date = tipOffDate(for: game) {
+            return GameTimeFormatterCache.shared.formatScheduledTime(date)
+        }
+
+        let raw = game.gameStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? "TBD" : raw
+    }
+
+    static func parseETTime(_ statusText: String, anchoredToDate dateString: String) -> Date? {
+        let trimmedStatus = statusText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedStatus.isEmpty, dateString.count >= 10 else { return nil }
+        return GameTimeFormatterCache.shared.parseETTime(trimmedStatus, anchoredToDate: dateString)
+    }
+
     private static func isMidnightDatePlaceholder(_ utcString: String) -> Bool {
         utcString.hasSuffix("T00:00:00") || utcString.hasSuffix("T00:00:00Z")
     }
 
     private static func parseISO8601UTC(_ utcString: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: utcString) {
-            return date
-        }
-
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: utcString)
+        GameTimeFormatterCache.shared.parseISO8601UTC(utcString)
     }
 
     // MARK: - Multi-Day Date Helpers (P2-1)
 
     static func localDateString(for date: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone.current
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        GameTimeFormatterCache.shared.localDateString(for: date)
     }
 
     static func addingDays(_ days: Int, to date: Date) -> Date {
@@ -128,7 +243,7 @@ enum GameTimeFormatter {
     }
 
     static func headerDateLabel(for date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        GameTimeFormatterCache.shared.headerDateLabel(for: date)
     }
 
     // MARK: - Clock & Tip-Off Countdown Helpers (P2-3, P2-4)
