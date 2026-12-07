@@ -67,10 +67,8 @@ struct MenuBarPanel: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(GlassCapsuleButtonStyle())
                         .keyboardShortcut(",", modifiers: .command)
-                        .contentShape(.capsule)
-                        .glassEffect(.regular.interactive(), in: .capsule)
                         .help("Close Settings")
 
                         moreMenuButton
@@ -86,13 +84,12 @@ struct MenuBarPanel: View {
                         Text("Back")
                             .font(.caption.weight(.semibold))
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 6)
+                    .frame(minHeight: 28)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GlassCapsuleButtonStyle())
                 .keyboardShortcut(.escape, modifiers: [])
-                .contentShape(.capsule)
-                .glassEffect(.regular.interactive(), in: .capsule)
                 .help("Back to games")
 
                 Spacer()
@@ -113,10 +110,9 @@ struct MenuBarPanel: View {
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
+                                .frame(minHeight: 28)
                             }
-                            .buttonStyle(.plain)
-                            .contentShape(.capsule)
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .buttonStyle(GlassCapsuleButtonStyle())
                             .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
                         }
 
@@ -201,12 +197,11 @@ struct MenuBarPanel: View {
                             .font(.caption2.weight(.semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 5)
+                            .frame(minHeight: 28)
                     }
-                    .buttonStyle(.plain)
-                    .contentShape(.capsule)
-                    .glassEffect(.regular.interactive(), in: .capsule)
+                    .buttonStyle(GlassCapsuleButtonStyle())
                     .transaction { $0.animation = nil }
                     .help("Jump to today (T)")
                 }
@@ -229,13 +224,11 @@ struct MenuBarPanel: View {
                                         .font(.system(size: 11, weight: .semibold))
                                 }
                             }
-                            .frame(width: 26, height: 26)
+                            .frame(width: 28, height: 28)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(GlassCapsuleButtonStyle())
                         .disabled(model.isRefreshing)
                         .keyboardShortcut("r", modifiers: .command)
-                        .contentShape(.capsule)
-                        .glassEffect(.regular.interactive(), in: .capsule)
                         .help("Refresh games")
 
                         Button {
@@ -243,12 +236,10 @@ struct MenuBarPanel: View {
                         } label: {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 11, weight: .semibold))
-                                .frame(width: 26, height: 26)
+                                .frame(width: 28, height: 28)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(GlassCapsuleButtonStyle())
                         .keyboardShortcut(",", modifiers: .command)
-                        .contentShape(.capsule)
-                        .glassEffect(.regular.interactive(), in: .capsule)
                         .help("Settings")
 
                         moreMenuButton
@@ -286,9 +277,9 @@ struct MenuBarPanel: View {
                 action: { model.quitApp() }
             ))
         ])
-        .frame(width: 26, height: 26)
+        .frame(width: 28, height: 28)
         .contentShape(.capsule)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(.regular, in: .capsule)
     }
 
     private var multiDayKeyboardShortcuts: some View {
@@ -637,10 +628,8 @@ struct MenuBarPanel: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(GlassCapsuleButtonStyle())
                 .keyboardShortcut("o", modifiers: .command)
-                .contentShape(.capsule)
-                .glassEffect(.regular.interactive(), in: .capsule)
             }
         }
     }
@@ -699,5 +688,32 @@ private struct DateStepperButton: View {
             }
         }
         .help(helpText)
+    }
+}
+
+private struct GlassCapsuleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        GlassCapsuleButtonBody(configuration: configuration)
+    }
+}
+
+private struct GlassCapsuleButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        configuration.label
+            .background(
+                Capsule()
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.16 : (isHovered ? 0.08 : 0.0)))
+            )
+            .contentShape(.capsule)
+            .glassEffect(.regular, in: .capsule)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeInOut(duration: 0.10), value: configuration.isPressed)
+            .animation(.easeInOut(duration: 0.12), value: isHovered)
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 }
