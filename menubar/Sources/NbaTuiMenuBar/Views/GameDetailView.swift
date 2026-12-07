@@ -61,8 +61,8 @@ struct GameDetailView: View {
 
     private var cardSurfaceColor: Color {
         colorScheme == .dark
-            ? Color.white.opacity(0.07)
-            : Color.white.opacity(0.78)
+            ? Color.black.opacity(0.36)
+            : Color.white.opacity(0.80)
     }
 
     private func shortTeamName(name: String, city: String, tricode: String) -> String {
@@ -213,23 +213,23 @@ struct GameDetailView: View {
         } else if current.isFinal {
             Text(MenubarModel.finalStatusText(for: current))
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .background(
                     Capsule()
-                        .fill(Color.primary.opacity(0.06))
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.primary.opacity(0.06))
                 )
         } else {
             Text(GameTimeFormatter.formattedScheduledTime(for: current))
                 .font(.caption2.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
                     Capsule()
-                        .fill(Color.primary.opacity(0.06))
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.primary.opacity(0.06))
                 )
         }
     }
@@ -563,7 +563,9 @@ struct GameDetailView: View {
 
     private func playerStatsCard(box: BoxScoreGame) -> some View {
         let activeTeam = selectedTeamTab == .away ? box.awayTeam : box.homeTeam
-        let playedPlayers = activeTeam.sortedPlayedPlayers
+        let starters = activeTeam.sortedStarters
+        let bench = activeTeam.sortedBenchPlayers
+        let isLive = box.gameStatus == 2
 
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 4) {
@@ -573,7 +575,7 @@ struct GameDetailView: View {
             .padding(3)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.primary.opacity(0.06))
             )
 
             HStack(spacing: 4) {
@@ -603,52 +605,31 @@ struct GameDetailView: View {
                     .frame(width: 26, alignment: .trailing)
             }
 
-            if playedPlayers.isEmpty {
+            if starters.isEmpty && bench.isEmpty {
                 Text("No player stats available yet.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
             } else {
-                VStack(spacing: 5) {
-                    ForEach(playedPlayers) { player in
-                        HStack(spacing: 4) {
-                            HStack(spacing: 5) {
-                                if box.gameStatus == 2 && player.isOnCourt {
-                                    Circle()
-                                        .fill(Color.green)
-                                        .frame(width: 5, height: 5)
-                                }
-                                Text(player.displayName)
-                                    .font(.caption)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Text(player.statistics.formattedMinutes)
-                                .font(.caption2)
-                                .monospacedDigit()
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 26, alignment: .trailing)
-
-                            Text("\(player.statistics.points)")
-                                .font(.caption.weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(.primary)
-                                .frame(width: 26, alignment: .trailing)
-
-                            Text("\(player.statistics.reboundsTotal)")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .frame(width: 26, alignment: .trailing)
-
-                            Text("\(player.statistics.assists)")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .frame(width: 26, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 5) {
+                    if !starters.isEmpty {
+                        if !bench.isEmpty {
+                            playerGroupHeader("STARTERS")
                         }
+                        ForEach(starters) { player in
+                            playerStatRow(player: player, isLive: isLive, isStarter: true)
+                        }
+                    }
+
+                    if !starters.isEmpty && !bench.isEmpty {
+                        Divider()
+                            .opacity(colorScheme == .dark ? 0.45 : 0.7)
+                            .padding(.vertical, 3)
+                        playerGroupHeader("BENCH")
+                    }
+
+                    ForEach(bench) { player in
+                        playerStatRow(player: player, isLive: isLive, isStarter: false)
                     }
                 }
             }
@@ -656,6 +637,60 @@ struct GameDetailView: View {
         .padding(12)
         .background(cardBackground(isLive: false))
         .overlay(cardBorder(isLive: false))
+    }
+
+    private func playerGroupHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 9, weight: .semibold))
+            .tracking(0.5)
+            .foregroundStyle(.tertiary)
+            .padding(.bottom, 1)
+    }
+
+    private func playerStatRow(player: BoxScorePlayer, isLive: Bool, isStarter: Bool) -> some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 4) {
+                if isLive && player.isOnCourt {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 5, height: 5)
+                }
+                Text(player.displayName)
+                    .font(.caption.weight(isStarter ? .semibold : .regular))
+                    .foregroundStyle(isStarter ? .primary : .primary.opacity(0.80))
+                    .lineLimit(1)
+                if isStarter && !player.displayPosition.isEmpty {
+                    Text(player.displayPosition)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(player.statistics.formattedMinutes)
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 26, alignment: .trailing)
+
+            Text("\(player.statistics.points)")
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(isStarter ? .primary : .primary.opacity(0.90))
+                .frame(width: 26, alignment: .trailing)
+
+            Text("\(player.statistics.reboundsTotal)")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 26, alignment: .trailing)
+
+            Text("\(player.statistics.assists)")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 26, alignment: .trailing)
+        }
     }
 
     private func teamTabButton(team: BoxScoreTeam, tab: TeamTab) -> some View {
@@ -676,7 +711,7 @@ struct GameDetailView: View {
             .padding(.vertical, 5)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.92)) : Color.clear)
+                    .fill(isSelected ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92)) : Color.clear)
             )
             .contentShape(Rectangle())
         }
@@ -731,7 +766,7 @@ struct GameDetailView: View {
             .fill(cardSurfaceColor)
             .overlay {
                 if isLive {
-                    shape.fill(Color.red.opacity(0.05))
+                    shape.fill(Color.red.opacity(colorScheme == .dark ? 0.08 : 0.05))
                 }
             }
     }
@@ -739,7 +774,9 @@ struct GameDetailView: View {
     private func cardBorder(isLive: Bool) -> some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(
-                isLive ? Color.red.opacity(0.25) : Color.primary.opacity(0.08),
+                isLive
+                    ? Color.red.opacity(colorScheme == .dark ? 0.35 : 0.25)
+                    : (colorScheme == .dark ? Color.white.opacity(0.12) : Color.primary.opacity(0.08)),
                 lineWidth: 1
             )
     }

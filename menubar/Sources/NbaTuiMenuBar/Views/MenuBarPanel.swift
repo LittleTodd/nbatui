@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuBarPanel: View {
     @Bindable var model: MenubarModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
@@ -22,8 +23,13 @@ struct MenuBarPanel: View {
         .padding(14)
         .frame(width: 364)
         .background {
-            if !model.showingSettings && model.selectedDetailGame == nil {
-                multiDayKeyboardShortcuts
+            ZStack {
+                if colorScheme == .dark {
+                    Color.black.opacity(0.18)
+                }
+                if !model.showingSettings && model.selectedDetailGame == nil {
+                    multiDayKeyboardShortcuts
+                }
             }
         }
         .onAppear {
@@ -137,12 +143,12 @@ struct MenuBarPanel: View {
 
                             Text("·")
                                 .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.55) : .tertiary)
 
                             if !model.backendState.isRunning {
                                 Text(headerUnavailableText)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.78) : .secondary)
                                     .lineLimit(1)
                             } else if model.liveGameCount > 0 {
                                 HStack(spacing: 3) {
@@ -152,19 +158,19 @@ struct MenuBarPanel: View {
                                     Text("\(model.liveGameCount) Live")
                                         .font(.caption.weight(.medium))
                                         .monospacedDigit()
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
                                         .lineLimit(1)
                                 }
                             } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
                                 Text("Loading…")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.78) : .secondary)
                                     .lineLimit(1)
                             } else {
                                 Text(headerGameCountText)
                                     .font(.caption)
                                     .monospacedDigit()
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.80) : .secondary)
                                     .lineLimit(1)
                             }
                         }
@@ -426,7 +432,7 @@ struct MenuBarPanel: View {
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.primary.opacity(0.75))
+            .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.88 : 0.75))
             .padding(.horizontal, 4)
             .padding(.top, 2)
     }
@@ -604,7 +610,7 @@ struct MenuBarPanel: View {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     Text(footerStatusText(at: context.date))
                         .font(.caption2)
-                        .foregroundStyle(.primary.opacity(0.68))
+                        .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.80 : 0.68))
                         .lineLimit(1)
                 }
 

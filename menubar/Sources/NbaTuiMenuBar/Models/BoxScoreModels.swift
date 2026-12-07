@@ -151,6 +151,7 @@ struct BoxScorePlayer: Codable, Sendable, Equatable, Identifiable {
     let nameI: String
     let jerseyNum: String
     let position: String
+    let starter: String
     let played: String
     let oncourt: String
     let statistics: BoxScorePlayerStatistics
@@ -158,6 +159,15 @@ struct BoxScorePlayer: Codable, Sendable, Equatable, Identifiable {
     var id: Int { personId }
     var didPlay: Bool { played == "1" }
     var isOnCourt: Bool { oncourt == "1" }
+    var displayPosition: String {
+        position.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    var isStarter: Bool {
+        let trimmed = starter.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed == "1" { return true }
+        if trimmed == "0" { return false }
+        return !displayPosition.isEmpty
+    }
     var displayName: String {
         let short = nameI.trimmingCharacters(in: .whitespacesAndNewlines)
         if !short.isEmpty { return short }
@@ -166,7 +176,7 @@ struct BoxScorePlayer: Codable, Sendable, Equatable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case personId, name, nameI, jerseyNum, position, played, oncourt, statistics
+        case personId, name, nameI, jerseyNum, position, starter, played, oncourt, statistics
     }
 
     init(from decoder: Decoder) throws {
@@ -176,6 +186,7 @@ struct BoxScorePlayer: Codable, Sendable, Equatable, Identifiable {
         self.nameI = container.decodeFlexibleString(forKeys: [.nameI])
         self.jerseyNum = container.decodeFlexibleString(forKeys: [.jerseyNum])
         self.position = container.decodeFlexibleString(forKeys: [.position])
+        self.starter = container.decodeFlexibleString(forKeys: [.starter])
         self.played = container.decodeFlexibleString(forKeys: [.played])
         self.oncourt = container.decodeFlexibleString(forKeys: [.oncourt])
         self.statistics = (try? container.decodeIfPresent(BoxScorePlayerStatistics.self, forKey: .statistics))
@@ -195,20 +206,34 @@ struct BoxScoreTeam: Codable, Sendable, Equatable, Identifiable {
 
     var id: Int { teamId }
 
+    private static func comparePlayers(_ lhs: BoxScorePlayer, _ rhs: BoxScorePlayer) -> Bool {
+        if lhs.statistics.points != rhs.statistics.points {
+            return lhs.statistics.points > rhs.statistics.points
+        }
+        let lhsImpact = lhs.statistics.reboundsTotal + lhs.statistics.assists
+        let rhsImpact = rhs.statistics.reboundsTotal + rhs.statistics.assists
+        if lhsImpact != rhsImpact {
+            return lhsImpact > rhsImpact
+        }
+        return lhs.personId < rhs.personId
+    }
+
     var sortedPlayedPlayers: [BoxScorePlayer] {
         players
             .filter(\.didPlay)
-            .sorted { lhs, rhs in
-                if lhs.statistics.points != rhs.statistics.points {
-                    return lhs.statistics.points > rhs.statistics.points
-                }
-                let lhsImpact = lhs.statistics.reboundsTotal + lhs.statistics.assists
-                let rhsImpact = rhs.statistics.reboundsTotal + rhs.statistics.assists
-                if lhsImpact != rhsImpact {
-                    return lhsImpact > rhsImpact
-                }
-                return lhs.personId < rhs.personId
-            }
+            .sorted(by: Self.comparePlayers)
+    }
+
+    var sortedStarters: [BoxScorePlayer] {
+        players
+            .filter { $0.didPlay && $0.isStarter }
+            .sorted(by: Self.comparePlayers)
+    }
+
+    var sortedBenchPlayers: [BoxScorePlayer] {
+        players
+            .filter { $0.didPlay && !$0.isStarter }
+            .sorted(by: Self.comparePlayers)
     }
 
     var topPerformers: [BoxScorePlayer] {

@@ -38,10 +38,13 @@ struct GameRowView: View {
 
     private var borderColor: Color {
         if isPinned {
-            return Color.accentColor.opacity(isHovered ? 0.75 : 0.55)
+            return Color.accentColor.opacity(isHovered ? 0.80 : 0.60)
         }
         if game.isLive {
-            return Color.red.opacity(isHovered ? 0.42 : 0.25)
+            return Color.red.opacity(isHovered ? 0.48 : 0.32)
+        }
+        if colorScheme == .dark {
+            return Color.white.opacity(isHovered ? 0.22 : 0.12)
         }
         return Color.primary.opacity(isHovered ? 0.18 : 0.08)
     }
@@ -52,9 +55,22 @@ struct GameRowView: View {
 
     private var cardSurfaceColor: Color {
         if colorScheme == .dark {
-            return Color.white.opacity(isHovered ? 0.11 : 0.07)
+            return Color.black.opacity(isHovered ? 0.44 : 0.34)
         }
         return Color.white.opacity(isHovered ? 0.90 : 0.78)
+    }
+
+    private var homeAmbientColor: Color {
+        guard let team = NBATeams.team(forTricode: game.homeTeam.teamTricode) else {
+            return .clear
+        }
+        if colorScheme == .dark,
+           let primary = RGBColorComponents(hex: team.primaryHex),
+           primary.relativeLuminance < 0.035,
+           let secondary = RGBColorComponents(hex: team.secondaryHex) {
+            return secondary.swiftUIColor
+        }
+        return team.primaryColor
     }
 
     var body: some View {
@@ -89,33 +105,46 @@ struct GameRowView: View {
             cardShape
                 .fill(cardSurfaceColor)
                 .overlay {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .clear, location: 0.42),
+                            .init(color: homeAmbientColor.opacity(colorScheme == .dark ? 0.16 : 0.08), location: 1.0)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .allowsHitTesting(false)
+                }
+                .overlay {
                     if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
+                        let logoSize: CGFloat = isCompact ? 76 : 88
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: isCompact ? 38 : 44, height: isCompact ? 38 : 44)
-                            .opacity(colorScheme == .dark ? 0.14 : 0.10)
+                            .frame(width: logoSize, height: logoSize)
+                            .opacity(colorScheme == .dark ? 0.18 : 0.12)
+                            .offset(x: 12, y: 6)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .mask(
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),
-                                        .init(color: .black.opacity(0.75), location: 0.22),
-                                        .init(color: .black, location: 0.78),
-                                        .init(color: .clear, location: 1.0)
+                                        .init(color: .clear, location: 0.48),
+                                        .init(color: .black.opacity(0.65), location: 0.72),
+                                        .init(color: .black, location: 1.0)
                                     ],
                                     startPoint: .leading,
                                     endPoint: .trailing
                                 )
                             )
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.trailing, hasStatusBadge ? 98 : 62)
                             .allowsHitTesting(false)
                     }
                 }
                 .overlay {
                     if game.isLive {
                         cardShape
-                            .fill(Color.red.opacity(0.05))
+                            .fill(Color.red.opacity(colorScheme == .dark ? 0.08 : 0.05))
                     }
                 }
                 .clipShape(cardShape)
@@ -159,7 +188,7 @@ struct GameRowView: View {
         HStack(spacing: 5) {
             Text(isHome ? "@" : "")
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(colorScheme == .dark ? .secondary.opacity(0.90) : .tertiary)
                 .frame(width: 10, alignment: .center)
 
             Text(displayName(for: team))
@@ -212,12 +241,16 @@ struct GameRowView: View {
                 Text(GameTimeFormatter.formattedScheduledTime(for: game))
                     .font(.system(.caption2, design: .default, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
+                            .fill(colorScheme == .dark ? Color.black.opacity(0.42) : Color.primary.opacity(0.06))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : .clear, lineWidth: 0.75)
+                            )
                     )
 
                 if let countdown = GameTimeFormatter.tipOffCountdown(for: game) {
@@ -250,19 +283,23 @@ struct GameRowView: View {
             .padding(.vertical, 3)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.red.opacity(0.12))
+                    .fill(Color.red.opacity(colorScheme == .dark ? 0.22 : 0.12))
             )
         } else {
             let finalText = MenubarModel.finalStatusText(for: game)
             if finalText.caseInsensitiveCompare("Final") != .orderedSame {
                 Text(finalText)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
+                            .fill(colorScheme == .dark ? Color.black.opacity(0.42) : Color.primary.opacity(0.06))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : .clear, lineWidth: 0.75)
+                            )
                     )
             }
         }
