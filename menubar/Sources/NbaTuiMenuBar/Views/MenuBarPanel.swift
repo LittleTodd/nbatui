@@ -101,73 +101,82 @@ struct MenuBarPanel: View {
                         .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
                     }
                 } else {
-                    Button {
-                        model.previousDay()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 10, weight: .semibold))
-                            .frame(width: 22, height: 26)
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.leftArrow, modifiers: [])
-                    .contentShape(.capsule)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .help("Previous day (← or [)")
-
-                    HStack(spacing: 4) {
-                        Text(headerDateText)
-                            .font(.system(.caption, design: .rounded, weight: .semibold))
-                            .lineLimit(1)
-
-                        Text("·")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-
-                        if !model.backendState.isRunning {
-                            Text(headerUnavailableText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        } else if model.liveGameCount > 0 {
-                            HStack(spacing: 3) {
-                                Circle()
-                                    .fill(Color.red)
-                                    .frame(width: 5, height: 5)
-                                Text("\(model.liveGameCount) Live")
-                                    .font(.caption.weight(.medium))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
-                            Text("Loading…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        } else {
-                            Text(headerGameCountText)
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                    HStack(spacing: 0) {
+                        Button {
+                            model.previousDay()
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10, weight: .semibold))
+                                .frame(width: 24, height: 26)
                         }
-                    }
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .glassEffect(.regular, in: .capsule)
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+                        .contentShape(Rectangle())
+                        .help("Previous day (← or [)")
 
-                    Button {
-                        model.nextDay()
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .frame(width: 22, height: 26)
+                        Button {
+                            if !model.isViewingToday {
+                                model.jumpToToday()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(headerDateText)
+                                    .font(.system(.caption, design: .rounded, weight: .semibold))
+                                    .lineLimit(1)
+
+                                Text("·")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+
+                                if !model.backendState.isRunning {
+                                    Text(headerUnavailableText)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                } else if model.liveGameCount > 0 {
+                                    HStack(spacing: 3) {
+                                        Circle()
+                                            .fill(Color.red)
+                                            .frame(width: 5, height: 5)
+                                        Text("\(model.liveGameCount) Live")
+                                            .font(.caption.weight(.medium))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
+                                    Text("Loading…")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                } else {
+                                    Text(headerGameCountText)
+                                        .font(.caption)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 5)
+                        }
+                        .buttonStyle(.plain)
+                        .help(model.isViewingToday ? "Today's games" : "Click to jump to today (T)")
+
+                        Button {
+                            model.nextDay()
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .frame(width: 24, height: 26)
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.rightArrow, modifiers: [])
+                        .contentShape(Rectangle())
+                        .help("Next day (→ or ])")
                     }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.rightArrow, modifiers: [])
-                    .contentShape(.capsule)
+                    .padding(.horizontal, 2)
                     .glassEffect(.regular.interactive(), in: .capsule)
-                    .help("Next day (→ or ])")
 
                     if !model.isViewingToday {
                         Button {
@@ -241,6 +250,12 @@ struct MenuBarPanel: View {
                         isEnabled: { model.isRunningFromAppBundle },
                         isChecked: { model.isLaunchAtLoginEnabled },
                         action: { model.toggleLaunchAtLogin() }
+                    )),
+                    .separator,
+                    .item(AppKitMenuItem(
+                        title: "Quit NbaTuiMenuBar",
+                        keyEquivalent: "q",
+                        action: { model.quitApp() }
                     ))
                 ])
                 .frame(width: 26, height: 26)
@@ -359,6 +374,7 @@ struct MenuBarPanel: View {
             game: game,
             favoriteTricode: model.favoriteTeamTricode,
             isPinned: model.isGamePinned(game),
+            isCompact: model.games.count >= 10,
             onTogglePin: model.canPin(game) ? { model.togglePin(for: game) } : nil,
             onSelect: { model.openGameDetail(game) }
         )
@@ -367,7 +383,7 @@ struct MenuBarPanel: View {
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary.opacity(0.75))
             .padding(.horizontal, 4)
             .padding(.top, 2)
     }
@@ -398,22 +414,43 @@ struct MenuBarPanel: View {
     }
 
     private var emptyStateCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(emptyStateTitle)
                 .font(.subheadline.weight(.semibold))
             Text(emptyStateSubtitle)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+
+            if !model.backendState.isRunning {
+                HStack(spacing: 8) {
+                    Button("Retry") {
+                        Task {
+                            await model.refresh()
+                            if !model.isViewingToday {
+                                model.selectDate(model.selectedDate)
+                            }
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(model.isRefreshing)
+
+                    Button("Settings") {
+                        model.showingSettings = true
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.top, 2)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(.thinMaterial)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
         )
     }
 
@@ -524,7 +561,7 @@ struct MenuBarPanel: View {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     Text(footerStatusText(at: context.date))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary.opacity(0.68))
                         .lineLimit(1)
                 }
 
@@ -540,19 +577,6 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("o", modifiers: .command)
-                .contentShape(.capsule)
-                .glassEffect(.regular.interactive(), in: .capsule)
-
-                Button {
-                    model.quitApp()
-                } label: {
-                    Text("Quit")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut("q", modifiers: .command)
                 .contentShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
             }
