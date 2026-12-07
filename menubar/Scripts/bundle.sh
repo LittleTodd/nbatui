@@ -14,7 +14,7 @@ if [[ ! -f "$BIN_PATH" ]]; then
 fi
 
 OUTPUT_ROOT="${OUTPUT_DIR:-$ROOT_DIR/dist}"
-APP_BUNDLE="$OUTPUT_ROOT/NbaTuiMenuBar.app"
+APP_BUNDLE="$OUTPUT_ROOT/NBA Bar.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -25,6 +25,9 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/NbaTuiMenuBar"
 chmod +x "$MACOS_DIR/NbaTuiMenuBar"
 cp "$ROOT_DIR/AppBundle/Info.plist" "$CONTENTS_DIR/Info.plist"
+if [[ -f "$ROOT_DIR/AppBundle/AppIcon.icns" ]]; then
+    cp "$ROOT_DIR/AppBundle/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
 RESOURCE_BUNDLE="$BIN_DIR/NbaTuiMenuBar_NbaTuiMenuBar.bundle"
