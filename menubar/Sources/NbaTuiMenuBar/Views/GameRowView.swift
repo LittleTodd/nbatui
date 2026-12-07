@@ -32,10 +32,6 @@ struct GameRowView: View {
         onTogglePin != nil && (isPinned || isHovered)
     }
 
-    private var showsRightColumn: Bool {
-        hasStatusBadge || showsPinButton
-    }
-
     private var borderColor: Color {
         if isPinned {
             return Color.accentColor.opacity(isHovered ? 0.80 : 0.60)
@@ -74,33 +70,46 @@ struct GameRowView: View {
     }
 
     var body: some View {
-        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
 
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: isCompact ? 3 : 5) {
-                teamLine(
-                    team: game.awayTeam,
-                    isHome: false,
-                    isEmphasized: !game.isFinal || awayWon,
-                    score: game.isScheduled ? nil : game.awayTeam.score
-                )
-                teamLine(
-                    team: game.homeTeam,
-                    isHome: true,
-                    isEmphasized: !game.isFinal || homeWon,
-                    score: game.isScheduled ? nil : game.homeTeam.score
-                )
+        VStack(alignment: .leading, spacing: isCompact ? 4 : 5) {
+            if hasStatusBadge {
+                HStack(spacing: 4) {
+                    statusBadge
+                    Spacer(minLength: 4)
+                    if showsPinButton {
+                        pinButton
+                            .transition(.opacity)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
-            if showsRightColumn {
-                rightStatusView
-                    .transition(.opacity)
+            HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: isCompact ? 3 : 4) {
+                    teamLine(
+                        team: game.awayTeam,
+                        isHome: false,
+                        isEmphasized: !game.isFinal || awayWon,
+                        score: game.isScheduled ? nil : game.awayTeam.score
+                    )
+                    teamLine(
+                        team: game.homeTeam,
+                        isHome: true,
+                        isEmphasized: !game.isFinal || homeWon,
+                        score: game.isScheduled ? nil : game.homeTeam.score
+                    )
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !hasStatusBadge && showsPinButton {
+                    pinButton
+                        .transition(.opacity)
+                }
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 14)
-        .padding(.vertical, isCompact ? 6 : 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .padding(.horizontal, 10)
+        .padding(.vertical, isCompact ? 6 : 8)
         .background(
             cardShape
                 .fill(cardSurfaceColor)
@@ -108,7 +117,7 @@ struct GameRowView: View {
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
-                            .init(color: .clear, location: 0.42),
+                            .init(color: .clear, location: 0.38),
                             .init(color: homeAmbientColor.opacity(colorScheme == .dark ? 0.16 : 0.08), location: 1.0)
                         ],
                         startPoint: .leading,
@@ -118,20 +127,20 @@ struct GameRowView: View {
                 }
                 .overlay {
                     if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
-                        let logoSize: CGFloat = isCompact ? 76 : 88
+                        let logoSize: CGFloat = isCompact ? 56 : 64
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: logoSize, height: logoSize)
-                            .opacity(colorScheme == .dark ? 0.18 : 0.12)
-                            .offset(x: 12, y: 6)
+                            .opacity(colorScheme == .dark ? 0.17 : 0.11)
+                            .offset(x: 10, y: 4)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .mask(
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),
-                                        .init(color: .clear, location: 0.48),
-                                        .init(color: .black.opacity(0.65), location: 0.72),
+                                        .init(color: .clear, location: 0.42),
+                                        .init(color: .black.opacity(0.65), location: 0.70),
                                         .init(color: .black, location: 1.0)
                                     ],
                                     startPoint: .leading,
@@ -185,20 +194,21 @@ struct GameRowView: View {
         isEmphasized: Bool,
         score: Int?
     ) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(isHome ? "@" : "")
                 .font(.caption2)
                 .foregroundStyle(colorScheme == .dark ? Color.secondary.opacity(0.90) : Color.primary.opacity(0.45))
-                .frame(width: 10, alignment: .center)
+                .frame(width: 9, alignment: .center)
 
             Text(displayName(for: team))
-                .font(.system(.subheadline, design: .rounded, weight: isEmphasized ? .semibold : .medium))
+                .font(.system(size: 12.5, weight: isEmphasized ? .semibold : .medium, design: .rounded))
                 .foregroundStyle(isEmphasized ? .primary : .secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
 
             if isFavoriteTeam(team) {
                 Image(systemName: "star.fill")
-                    .font(.system(size: 9))
+                    .font(.system(size: 8.5))
                     .foregroundStyle(.yellow)
             }
 
@@ -206,58 +216,54 @@ struct GameRowView: View {
 
             if let score {
                 Text("\(score)")
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(isEmphasized ? .primary : .secondary)
-                    .frame(minWidth: 28, alignment: .trailing)
+                    .frame(minWidth: 26, alignment: .trailing)
             }
         }
     }
 
-    private var rightStatusView: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            if let onTogglePin, showsPinButton {
-                Button(action: onTogglePin) {
-                    Image(systemName: isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.85))
-                        .frame(width: 18, height: 16, alignment: .trailing)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
+    @ViewBuilder
+    private var pinButton: some View {
+        if let onTogglePin {
+            Button(action: onTogglePin) {
+                Image(systemName: isPinned ? "pin.fill" : "pin")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.85))
+                    .frame(width: 16, height: 16, alignment: .center)
+                    .contentShape(Rectangle())
             }
-
-            if hasStatusBadge {
-                statusBadge
-            }
+            .buttonStyle(.plain)
+            .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
         }
     }
 
     @ViewBuilder
     private var statusBadge: some View {
         if game.isScheduled {
-            VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: 5) {
                 Text(GameTimeFormatter.formattedScheduledTime(for: game))
-                    .font(.system(.caption2, design: .default, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(colorScheme == .dark ? Color.black.opacity(0.42) : Color.primary.opacity(0.06))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : .clear, lineWidth: 0.75)
                             )
                     )
 
                 if let countdown = GameTimeFormatter.tipOffCountdown(for: game) {
                     Text(countdown)
-                        .font(.caption2.weight(.medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.orange)
+                        .lineLimit(1)
                 }
             }
         } else if game.isLive {
@@ -275,29 +281,30 @@ struct GameRowView: View {
                         isLivePulsing = false
                     }
                 Text(MenubarModel.liveStatusText(for: game))
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Color.red.opacity(colorScheme == .dark ? 0.22 : 0.12))
             )
         } else {
             let finalText = MenubarModel.finalStatusText(for: game)
             if finalText.caseInsensitiveCompare("Final") != .orderedSame {
                 Text(finalText)
-                    .font(.caption2.weight(.medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(colorScheme == .dark ? Color.black.opacity(0.42) : Color.primary.opacity(0.06))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : .clear, lineWidth: 0.75)
                             )
                     )

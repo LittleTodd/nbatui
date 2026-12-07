@@ -5,9 +5,15 @@ struct MenuBarPanel: View {
     @Bindable var model: MenubarModel
     @Environment(\.colorScheme) private var colorScheme
     @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var measuredGamesHeight: CGFloat = 0
+
+    private let gameGridColumns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             headerView
 
             if model.showingSettings {
@@ -21,7 +27,7 @@ struct MenuBarPanel: View {
             footerView
         }
         .padding(14)
-        .frame(width: 364)
+        .frame(width: 404)
         .background {
             ZStack {
                 if colorScheme == .dark {
@@ -119,17 +125,13 @@ struct MenuBarPanel: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    Button {
+                    DateStepperButton(
+                        systemImage: "chevron.left",
+                        helpText: "Previous day (← or [)",
+                        shortcut: .leftArrow
+                    ) {
                         model.previousDay()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 10, weight: .semibold))
-                            .frame(width: 22, height: 26)
                     }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.leftArrow, modifiers: [])
-                    .contentShape(Rectangle())
-                    .help("Previous day (← or [)")
 
                     Button {
                         if !model.isViewingToday {
@@ -174,25 +176,20 @@ struct MenuBarPanel: View {
                                     .lineLimit(1)
                             }
                         }
-                        .frame(width: 146, alignment: .center)
-                        .padding(.vertical, 5)
+                        .frame(width: 146, height: 28, alignment: .center)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(model.isViewingToday ? "Today's games" : "Click to jump to today (T)")
 
-                    Button {
+                    DateStepperButton(
+                        systemImage: "chevron.right",
+                        helpText: "Next day (→ or ])",
+                        shortcut: .rightArrow
+                    ) {
                         model.nextDay()
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .frame(width: 22, height: 26)
                     }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.rightArrow, modifiers: [])
-                    .contentShape(Rectangle())
-                    .help("Next day (→ or ])")
                 }
-                .padding(.horizontal, 2)
                 .glassEffect(.regular, in: .capsule)
                 .transaction { $0.animation = nil }
 
@@ -341,35 +338,34 @@ struct MenuBarPanel: View {
                 emptyStateCard
             }
         } else {
-            let estimatedHeight = estimatedGamesContentHeight
-            let needsScrollFade = estimatedHeight > 460
-            let scrollBottomPadding: CGFloat = needsScrollFade ? 16 : 2
-            let resolvedHeight = min(estimatedHeight + scrollBottomPadding, 460)
+            let maxScrollHeight: CGFloat = 460
+            let baseHeight = measuredGamesHeight > 0 ? measuredGamesHeight : estimatedGamesContentHeight
+            let needsScrollFade = baseHeight > maxScrollHeight
+            let scrollBottomPadding: CGFloat = needsScrollFade ? 14 : 2
+            let resolvedHeight = min(baseHeight + scrollBottomPadding, maxScrollHeight)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 8) {
                     if !model.liveGames.isEmpty {
-                        sectionHeader("Live")
-                        ForEach(model.liveGames) { game in
-                            gameRow(for: game)
-                        }
+                        gameSection(title: "Live", games: model.liveGames)
                     }
 
                     if !model.scheduledGames.isEmpty {
-                        sectionHeader("Scheduled")
-                        ForEach(model.scheduledGames) { game in
-                            gameRow(for: game)
-                        }
+                        gameSection(title: "Scheduled", games: model.scheduledGames)
                     }
 
                     if !model.finalGames.isEmpty {
-                        sectionHeader("Final")
-                        ForEach(model.finalGames) { game in
-                            gameRow(for: game)
-                        }
+                        gameSection(title: "Final", games: model.finalGames)
                     }
                 }
                 .padding(.top, 2)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { newHeight in
+                    if abs(newHeight - measuredGamesHeight) > 0.5 {
+                        measuredGamesHeight = newHeight
+                    }
+                }
                 .padding(.bottom, scrollBottomPadding)
             }
             .scrollPosition($scrollPosition)
@@ -383,7 +379,7 @@ struct MenuBarPanel: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: needsScrollFade ? 20 : 0)
+                    .frame(height: needsScrollFade ? 18 : 0)
                 }
             }
             .onChange(of: model.popoverOpenCount) { _, _ in
@@ -392,29 +388,46 @@ struct MenuBarPanel: View {
                 }
             }
             .onChange(of: model.selectedDateString) { _, _ in
+                measuredGamesHeight = 0
                 scrollPosition.scrollTo(edge: .top)
             }
         }
     }
 
+    private func gameSection(title: String, games: [Game]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeader(title)
+            LazyVGrid(columns: gameGridColumns, spacing: 8) {
+                ForEach(games) { game in
+                    gameRow(for: game)
+                }
+            }
+        }
+    }
+
     private var estimatedGamesContentHeight: CGFloat {
-        let isCompact = model.games.count >= 10
-        let rowHeight: CGFloat = isCompact ? 52 : 62
-        let headerHeight: CGFloat = 20
-        let spacing: CGFloat = 7
+        let isCompact = model.games.count >= 14
+        let regularRowHeight: CGFloat = isCompact ? 50 : 56
+        let badgedRowHeight: CGFloat = isCompact ? 68 : 74
+        let headerHeight: CGFloat = 18
+        let sectionSpacing: CGFloat = 8
+        let gridSpacing: CGFloat = 8
 
-        let sectionCount =
-            (model.liveGames.isEmpty ? 0 : 1) +
-            (model.scheduledGames.isEmpty ? 0 : 1) +
-            (model.finalGames.isEmpty ? 0 : 1)
-        let totalItems = sectionCount + model.games.count
-        guard totalItems > 0 else { return 0 }
+        func sectionHeight(count: Int, hasBadges: Bool) -> CGFloat {
+            guard count > 0 else { return 0 }
+            let rows = (count + 1) / 2
+            let rowHeight = hasBadges ? badgedRowHeight : regularRowHeight
+            return headerHeight + 6 + CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * gridSpacing
+        }
 
-        let total =
-            CGFloat(sectionCount) * headerHeight +
-            CGFloat(model.games.count) * rowHeight +
-            CGFloat(max(0, totalItems - 1)) * spacing +
-            4
+        let heights = [
+            sectionHeight(count: model.liveGames.count, hasBadges: true),
+            sectionHeight(count: model.scheduledGames.count, hasBadges: true),
+            sectionHeight(count: model.finalGames.count, hasBadges: false)
+        ].filter { $0 > 0 }
+
+        guard !heights.isEmpty else { return 0 }
+        let total = heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * sectionSpacing + 2
         return ceil(total)
     }
 
@@ -423,7 +436,7 @@ struct MenuBarPanel: View {
             game: game,
             favoriteTricode: model.favoriteTeamTricode,
             isPinned: model.isGamePinned(game),
-            isCompact: model.games.count >= 10,
+            isCompact: model.games.count >= 14,
             onTogglePin: model.canPin(game) ? { model.togglePin(for: game) } : nil,
             onSelect: { model.openGameDetail(game) }
         )
@@ -653,5 +666,38 @@ struct MenuBarPanel: View {
         default:
             return "Offline"
         }
+    }
+}
+
+private struct DateStepperButton: View {
+    let systemImage: String
+    let helpText: String
+    let shortcut: KeyEquivalent
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.primary.opacity(isHovered ? 1.0 : 0.85))
+                .frame(width: 32, height: 28)
+                .background(
+                    Capsule()
+                        .fill(Color.primary.opacity(isHovered ? 0.12 : 0.0))
+                        .padding(2)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(shortcut, modifiers: [])
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
+        .help(helpText)
     }
 }
