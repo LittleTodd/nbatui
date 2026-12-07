@@ -2,11 +2,18 @@ import AppKit
 import SwiftUI
 
 struct GameDetailView: View {
+    private enum TeamTab: Hashable {
+        case away
+        case home
+    }
+
     @Bindable var model: MenubarModel
     let game: Game
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var detailContentHeight: CGFloat = 0
+    @State private var selectedTeamTab: TeamTab = .away
+    @State private var isLivePulsing: Bool = false
 
     private var awayWon: Bool {
         displayGame.isFinal && awayScore > homeScore
@@ -53,6 +60,18 @@ struct GameDetailView: View {
         )
     }
 
+    private var cardSurfaceColor: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.07)
+            : Color.white.opacity(0.78)
+    }
+
+    private func shortTeamName(name: String, city: String, tricode: String) -> String {
+        if !name.isEmpty { return name }
+        if !city.isEmpty { return city }
+        return tricode
+    }
+
     var body: some View {
         let barColors = NBATeams.resolvedBarColors(
             awayTricode: game.awayTeam.teamTricode,
@@ -62,33 +81,64 @@ struct GameDetailView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                matchupHeaderCard(barColors: barColors)
+                matchupHeaderCard
 
                 if game.isScheduled {
-                    scheduledBody(barColors: barColors)
+                    scheduledBody
                 } else {
                     boxScoreBody(barColors: barColors)
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.top, 2)
+            .padding(.bottom, detailContentHeight > 460 ? 18 : 2)
             .onGeometryChange(for: CGFloat.self) { geometry in
                 geometry.size.height
             } action: { newHeight in
                 detailContentHeight = newHeight
             }
         }
+        .scrollIndicators(.hidden)
         .frame(height: detailContentHeight > 0 ? min(detailContentHeight, 460) : nil)
         .frame(maxHeight: 460)
+        .mask {
+            if detailContentHeight > 460 {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(
+                        colors: [.black, .clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 22)
+                }
+            } else {
+                Color.black
+            }
+        }
+        .onAppear {
+            if !model.favoriteTeamTricode.isEmpty,
+               game.homeTeam.teamTricode.caseInsensitiveCompare(model.favoriteTeamTricode) == .orderedSame {
+                selectedTeamTab = .home
+            } else {
+                selectedTeamTab = .away
+            }
+        }
     }
 
-    // MARK: - Top Matchup Card
+    // MARK: - Top Matchup Card (Symmetrical Horizontal Scoreboard)
 
-    private func matchupHeaderCard(barColors: (away: Color, home: Color)) -> some View {
+    private var matchupHeaderCard: some View {
         let current = displayGame
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        return HStack(alignment: .center, spacing: 8) {
+            teamScoreColumn(
+                team: current.awayTeam,
+                score: current.isScheduled ? nil : awayScore,
+                isEmphasized: !current.isFinal || awayWon,
+                isHome: false
+            )
+
+            VStack(spacing: 4) {
                 detailStatusPill(for: current)
-                Spacer()
                 if current.isScheduled, let countdown = GameTimeFormatter.tipOffCountdown(for: current) {
                     Text(countdown)
                         .font(.caption2.weight(.semibold))
@@ -96,69 +146,48 @@ struct GameDetailView: View {
                         .foregroundStyle(.orange)
                 }
             }
+            .frame(minWidth: 74)
 
-            teamHeaderRow(
-                team: current.awayTeam,
-                isHome: false,
-                score: current.isScheduled ? nil : awayScore,
-                isEmphasized: !current.isFinal || awayWon,
-                barColor: barColors.away
-            )
-
-            teamHeaderRow(
+            teamScoreColumn(
                 team: current.homeTeam,
-                isHome: true,
                 score: current.isScheduled ? nil : homeScore,
                 isEmphasized: !current.isFinal || homeWon,
-                barColor: barColors.home
+                isHome: true
             )
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
         .background(cardBackground(isLive: current.isLive))
         .overlay(cardBorder(isLive: current.isLive))
     }
 
-    private func teamHeaderRow(
+    private func teamScoreColumn(
         team: GameTeam,
-        isHome: Bool,
         score: Int?,
         isEmphasized: Bool,
-        barColor: Color
+        isHome: Bool
     ) -> some View {
-        HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(barColor)
-                .frame(width: 3, height: 16)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-                )
+        VStack(spacing: 5) {
+            TeamLogoView(tricode: team.teamTricode, size: 32)
+                .opacity(isEmphasized ? 1.0 : 0.72)
 
-            if isHome {
-                Text("@")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-
-            Text(team.teamTricode)
-                .font(.system(.subheadline, design: .rounded, weight: .bold))
-                .foregroundStyle(isEmphasized ? .primary : .secondary)
-                .frame(width: 36, alignment: .leading)
-
-            Text(team.teamCity.isEmpty ? team.teamName : "\(team.teamCity) \(team.teamName)")
-                .font(.caption)
+            Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
+                .font(.system(.caption, design: .rounded, weight: isEmphasized ? .semibold : .medium))
                 .foregroundStyle(isEmphasized ? .primary : .secondary)
                 .lineLimit(1)
 
-            Spacer(minLength: 6)
-
             if let score {
                 Text("\(score)")
-                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .font(.system(.title2, design: .rounded, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(isEmphasized ? .primary : .secondary)
+            } else {
+                Text(isHome ? "HOME" : "AWAY")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
             }
         }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -168,13 +197,19 @@ struct GameDetailView: View {
                 Circle()
                     .fill(Color.red)
                     .frame(width: 6, height: 6)
+                    .opacity(isLivePulsing ? 0.35 : 1.0)
+                    .onAppear {
+                        withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                            isLivePulsing = true
+                        }
+                    }
                 Text(MenubarModel.liveStatusText(for: current))
                     .font(.caption2.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .padding(.vertical, 4)
             .background(
                 Capsule()
                     .fill(Color.red.opacity(0.12))
@@ -183,19 +218,19 @@ struct GameDetailView: View {
             Text(MenubarModel.finalStatusText(for: current))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
                 .background(
                     Capsule()
                         .fill(Color.primary.opacity(0.06))
                 )
         } else {
-            Text("Tip-off · \(GameTimeFormatter.formattedScheduledTime(for: current))")
+            Text(GameTimeFormatter.formattedScheduledTime(for: current))
                 .font(.caption2.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+                .padding(.vertical, 4)
                 .background(
                     Capsule()
                         .fill(Color.primary.opacity(0.06))
@@ -206,7 +241,7 @@ struct GameDetailView: View {
     // MARK: - Scheduled Matchup Preview
 
     @ViewBuilder
-    private func scheduledBody(barColors: (away: Color, home: Color)) -> some View {
+    private var scheduledBody: some View {
         let awayStanding = model.standingsByTeamId[game.awayTeam.teamId]
         let homeStanding = model.standingsByTeamId[game.homeTeam.teamId]
 
@@ -220,9 +255,9 @@ struct GameDetailView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
-                standingRow(team: game.awayTeam, standing: awayStanding, barColor: barColors.away)
+                standingRow(team: game.awayTeam, standing: awayStanding)
                 Divider()
-                standingRow(team: game.homeTeam, standing: homeStanding, barColor: barColors.home)
+                standingRow(team: game.homeTeam, standing: homeStanding)
             }
             .padding(12)
             .background(cardBackground(isLive: false))
@@ -230,19 +265,13 @@ struct GameDetailView: View {
         }
     }
 
-    private func standingRow(team: GameTeam, standing: StandingEntry?, barColor: Color) -> some View {
+    private func standingRow(team: GameTeam, standing: StandingEntry?) -> some View {
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(barColor)
-                .frame(width: 3, height: 28)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-                )
+            TeamLogoView(tricode: team.teamTricode, size: 22)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(team.teamTricode)
+                    Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
                         .font(.system(.caption, design: .rounded, weight: .bold))
                     if let standing {
                         Text(standing.recordText)
@@ -292,13 +321,13 @@ struct GameDetailView: View {
         } else if let error = model.detailError, model.detailBoxScore == nil {
             errorCard(message: error)
         } else if let box = model.detailBoxScore {
-            quarterScoresCard(box: box, barColors: barColors)
+            quarterScoresCard(box: box)
             teamComparisonCard(box: box, barColors: barColors)
-            topPerformersCard(box: box, barColors: barColors)
+            playerStatsCard(box: box)
         }
     }
 
-    private func quarterScoresCard(box: BoxScoreGame, barColors: (away: Color, home: Color)) -> some View {
+    private func quarterScoresCard(box: BoxScoreGame) -> some View {
         let maxPeriod = max(
             4,
             box.awayTeam.periods.map(\.period).max() ?? 0,
@@ -315,7 +344,7 @@ struct GameDetailView: View {
                 Text("TEAM")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
-                    .frame(width: 48, alignment: .leading)
+                    .frame(width: 56, alignment: .leading)
 
                 ForEach(periodIndices, id: \.self) { periodNum in
                     let isCurrent = box.gameStatus == 2 && box.period == periodNum
@@ -335,16 +364,14 @@ struct GameDetailView: View {
                 team: box.awayTeam,
                 periodIndices: periodIndices,
                 currentPeriod: box.gameStatus == 2 ? box.period : 0,
-                isWinner: box.gameStatus == 3 && box.awayTeam.score > box.homeTeam.score,
-                barColor: barColors.away
+                isWinner: box.gameStatus == 3 && box.awayTeam.score > box.homeTeam.score
             )
 
             quarterTeamRow(
                 team: box.homeTeam,
                 periodIndices: periodIndices,
                 currentPeriod: box.gameStatus == 2 ? box.period : 0,
-                isWinner: box.gameStatus == 3 && box.homeTeam.score > box.awayTeam.score,
-                barColor: barColors.home
+                isWinner: box.gameStatus == 3 && box.homeTeam.score > box.awayTeam.score
             )
         }
         .padding(12)
@@ -356,18 +383,15 @@ struct GameDetailView: View {
         team: BoxScoreTeam,
         periodIndices: [Int],
         currentPeriod: Int,
-        isWinner: Bool,
-        barColor: Color
+        isWinner: Bool
     ) -> some View {
         HStack(spacing: 4) {
             HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(barColor)
-                    .frame(width: 2.5, height: 11)
+                TeamLogoView(tricode: team.teamTricode, size: 15)
                 Text(team.teamTricode)
                     .font(.system(.caption, design: .rounded, weight: .bold))
             }
-            .frame(width: 48, alignment: .leading)
+            .frame(width: 56, alignment: .leading)
 
             ForEach(periodIndices, id: \.self) { periodNum in
                 let matched = team.periods.first(where: { $0.period == periodNum })
@@ -397,16 +421,10 @@ struct GameDetailView: View {
         let awayStats = box.awayTeam.statistics
         let homeStats = box.homeTeam.statistics
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(barColors.away)
-                        .frame(width: 3, height: 10)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-                        )
+                HStack(spacing: 5) {
+                    TeamLogoView(tricode: box.awayTeam.teamTricode, size: 15)
                     Text(box.awayTeam.teamTricode)
                         .font(.caption2.weight(.bold))
                 }
@@ -415,16 +433,10 @@ struct GameDetailView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Text(box.homeTeam.teamTricode)
                         .font(.caption2.weight(.bold))
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(barColors.home)
-                        .frame(width: 3, height: 10)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-                        )
+                    TeamLogoView(tricode: box.homeTeam.teamTricode, size: 15)
                 }
             }
 
@@ -490,9 +502,13 @@ struct GameDetailView: View {
         let awayBetter = higherIsBetter ? awayValue > homeValue : awayValue < homeValue
         let homeBetter = higherIsBetter ? homeValue > awayValue : homeValue < awayValue
         let total = max(0, awayValue) + max(0, homeValue)
-        let awayRatio = total > 0 ? max(0, awayValue) / total : 0.5
+        let awayRatio: Double = {
+            guard total > 0 else { return 0.5 }
+            let raw = max(0, awayValue) / total
+            return higherIsBetter ? raw : (1.0 - raw)
+        }()
 
-        return VStack(spacing: 3) {
+        return VStack(spacing: 4) {
             HStack {
                 Text(awayText)
                     .font(.caption2.weight(awayBetter ? .bold : .regular))
@@ -516,22 +532,28 @@ struct GameDetailView: View {
             }
 
             GeometryReader { geo in
-                let gap: CGFloat = 2
+                let gap: CGFloat = 4
                 let usable = max(0, geo.size.width - gap)
                 let leftWidth = usable * CGFloat(awayRatio)
                 let rightWidth = max(0, usable - leftWidth)
 
-                HStack(spacing: gap) {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(awayColor.opacity(awayBetter || awayValue == homeValue ? 0.9 : 0.45))
-                        .frame(width: leftWidth, height: 3)
+                ZStack {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.06))
+                        .frame(height: 4)
 
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(homeColor.opacity(homeBetter || awayValue == homeValue ? 0.9 : 0.45))
-                        .frame(width: rightWidth, height: 3)
+                    HStack(spacing: gap) {
+                        Capsule()
+                            .fill(awayColor.opacity(awayBetter || awayValue == homeValue ? 0.92 : 0.35))
+                            .frame(width: leftWidth, height: 4)
+
+                        Capsule()
+                            .fill(homeColor.opacity(homeBetter || awayValue == homeValue ? 0.92 : 0.35))
+                            .frame(width: rightWidth, height: 4)
+                    }
                 }
             }
-            .frame(height: 3)
+            .frame(height: 4)
         }
     }
 
@@ -541,80 +563,128 @@ struct GameDetailView: View {
         return "\(Int(percent.rounded()))%"
     }
 
-    private func topPerformersCard(box: BoxScoreGame, barColors: (away: Color, home: Color)) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Top Performers")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+    // MARK: - Tabbed Full Player Box Score
 
-            teamPerformersSection(team: box.awayTeam, barColor: barColors.away)
-            Divider()
-            teamPerformersSection(team: box.homeTeam, barColor: barColors.home)
+    private func playerStatsCard(box: BoxScoreGame) -> some View {
+        let activeTeam = selectedTeamTab == .away ? box.awayTeam : box.homeTeam
+        let playedPlayers = activeTeam.sortedPlayedPlayers
+
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 4) {
+                teamTabButton(team: box.awayTeam, tab: .away)
+                teamTabButton(team: box.homeTeam, tab: .home)
+            }
+            .padding(3)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+            )
+
+            HStack(spacing: 4) {
+                Text("PLAYER")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text("MIN")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 26, alignment: .trailing)
+
+                Text("PTS")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 26, alignment: .trailing)
+
+                Text("REB")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 26, alignment: .trailing)
+
+                Text("AST")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 26, alignment: .trailing)
+            }
+
+            if playedPlayers.isEmpty {
+                Text("No player stats available yet.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 5) {
+                    ForEach(playedPlayers) { player in
+                        HStack(spacing: 4) {
+                            HStack(spacing: 5) {
+                                if box.gameStatus == 2 && player.isOnCourt {
+                                    Circle()
+                                        .fill(Color.green)
+                                        .frame(width: 5, height: 5)
+                                }
+                                Text(player.displayName)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Text(player.statistics.formattedMinutes)
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(.tertiary)
+                                .frame(width: 26, alignment: .trailing)
+
+                            Text("\(player.statistics.points)")
+                                .font(.caption.weight(.bold))
+                                .monospacedDigit()
+                                .foregroundStyle(.primary)
+                                .frame(width: 26, alignment: .trailing)
+
+                            Text("\(player.statistics.reboundsTotal)")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26, alignment: .trailing)
+
+                            Text("\(player.statistics.assists)")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26, alignment: .trailing)
+                        }
+                    }
+                }
+            }
         }
         .padding(12)
         .background(cardBackground(isLive: false))
         .overlay(cardBorder(isLive: false))
     }
 
-    private func teamPerformersSection(team: BoxScoreTeam, barColor: Color) -> some View {
-        let leaders = team.topPerformers
-
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(barColor)
-                    .frame(width: 3, height: 12)
-                Text(team.teamTricode)
-                    .font(.system(.caption, design: .rounded, weight: .bold))
-
-                Spacer()
-
-                Text("PTS")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 28, alignment: .trailing)
-                Text("REB")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 28, alignment: .trailing)
-                Text("AST")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 28, alignment: .trailing)
+    private func teamTabButton(team: BoxScoreTeam, tab: TeamTab) -> some View {
+        let isSelected = selectedTeamTab == tab
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                selectedTeamTab = tab
             }
-
-            if leaders.isEmpty {
-                Text("No player stats available yet.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(leaders) { player in
-                    HStack(spacing: 6) {
-                        Text(player.displayName)
-                            .font(.caption)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                        Text("\(player.statistics.points)")
-                            .font(.caption.weight(.bold))
-                            .monospacedDigit()
-                            .frame(width: 28, alignment: .trailing)
-
-                        Text("\(player.statistics.reboundsTotal)")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, alignment: .trailing)
-
-                        Text("\(player.statistics.assists)")
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, alignment: .trailing)
-                    }
-                }
+        } label: {
+            HStack(spacing: 5) {
+                TeamLogoView(tricode: team.teamTricode, size: 15)
+                Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
+                    .font(.caption.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .lineLimit(1)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isSelected ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.92)) : Color.clear)
+            )
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Loading & Error Cards
@@ -660,18 +730,20 @@ struct GameDetailView: View {
     }
 
     private func cardBackground(isLive: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(Color(nsColor: .controlBackgroundColor))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isLive ? Color.red.opacity(0.05) : Color.clear)
-            )
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return shape
+            .fill(cardSurfaceColor)
+            .overlay {
+                if isLive {
+                    shape.fill(Color.red.opacity(0.05))
+                }
+            }
     }
 
     private func cardBorder(isLive: Bool) -> some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(
-                isLive ? Color.red.opacity(0.28) : Color.primary.opacity(0.08),
+                isLive ? Color.red.opacity(0.25) : Color.primary.opacity(0.08),
                 lineWidth: 1
             )
     }

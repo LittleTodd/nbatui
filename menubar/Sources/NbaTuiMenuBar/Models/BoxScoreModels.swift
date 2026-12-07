@@ -114,6 +114,17 @@ struct BoxScorePlayerStatistics: Codable, Sendable, Equatable {
     let assists: Int
     let minutes: String
 
+    var formattedMinutes: String {
+        if let seconds = GameTimeFormatter.remainingClockSeconds(from: minutes), seconds > 0 {
+            return "\(Int((seconds / 60.0).rounded()))"
+        }
+        let trimmed = minutes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let parsed = Double(trimmed), parsed > 0 {
+            return "\(Int(parsed.rounded()))"
+        }
+        return "–"
+    }
+
     enum CodingKeys: String, CodingKey {
         case points, reboundsTotal, assists, minutes
     }
@@ -146,6 +157,7 @@ struct BoxScorePlayer: Codable, Sendable, Equatable, Identifiable {
 
     var id: Int { personId }
     var didPlay: Bool { played == "1" }
+    var isOnCourt: Bool { oncourt == "1" }
     var displayName: String {
         let short = nameI.trimmingCharacters(in: .whitespacesAndNewlines)
         if !short.isEmpty { return short }
@@ -183,7 +195,7 @@ struct BoxScoreTeam: Codable, Sendable, Equatable, Identifiable {
 
     var id: Int { teamId }
 
-    var topPerformers: [BoxScorePlayer] {
+    var sortedPlayedPlayers: [BoxScorePlayer] {
         players
             .filter(\.didPlay)
             .sorted { lhs, rhs in
@@ -197,8 +209,10 @@ struct BoxScoreTeam: Codable, Sendable, Equatable, Identifiable {
                 }
                 return lhs.personId < rhs.personId
             }
-            .prefix(3)
-            .map { $0 }
+    }
+
+    var topPerformers: [BoxScorePlayer] {
+        Array(sortedPlayedPlayers.prefix(3))
     }
 
     enum CodingKeys: String, CodingKey {
