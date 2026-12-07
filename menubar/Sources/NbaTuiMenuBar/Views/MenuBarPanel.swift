@@ -343,15 +343,32 @@ struct MenuBarPanel: View {
                             }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.top, 2)
+                    .padding(.bottom, listContentHeight > 460 ? 16 : 2)
                     .onGeometryChange(for: CGFloat.self) { geometry in
                         geometry.size.height
                     } action: { newHeight in
                         listContentHeight = newHeight
                     }
                 }
+                .scrollIndicators(.hidden)
                 .frame(height: listContentHeight > 0 ? min(listContentHeight, 460) : nil)
                 .frame(maxHeight: 460)
+                .mask {
+                    if listContentHeight > 460 {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(
+                                colors: [.black, .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                            .frame(height: 20)
+                        }
+                    } else {
+                        Color.black
+                    }
+                }
                 .onAppear {
                     if !model.liveGames.isEmpty {
                         proxy.scrollTo("gamesTop", anchor: .top)
