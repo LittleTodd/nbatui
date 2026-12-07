@@ -213,7 +213,7 @@ struct GameDetailView: View {
         } else if current.isFinal {
             Text(MenubarModel.finalStatusText(for: current))
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
+                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .background(
@@ -224,7 +224,7 @@ struct GameDetailView: View {
             Text(GameTimeFormatter.formattedScheduledTime(for: current))
                 .font(.caption2.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
+                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
@@ -657,7 +657,7 @@ struct GameDetailView: View {
                 }
                 Text(player.displayName)
                     .font(.caption.weight(isStarter ? .semibold : .regular))
-                    .foregroundStyle(isStarter ? .primary : .primary.opacity(0.80))
+                    .foregroundStyle(isStarter ? Color.primary : Color.primary.opacity(0.80))
                     .lineLimit(1)
                 if isStarter && !player.displayPosition.isEmpty {
                     Text(player.displayPosition)
@@ -676,7 +676,7 @@ struct GameDetailView: View {
             Text("\(player.statistics.points)")
                 .font(.caption.weight(.bold))
                 .monospacedDigit()
-                .foregroundStyle(isStarter ? .primary : .primary.opacity(0.90))
+                .foregroundStyle(isStarter ? Color.primary : Color.primary.opacity(0.90))
                 .frame(width: 26, alignment: .trailing)
 
             Text("\(player.statistics.reboundsTotal)")

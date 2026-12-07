@@ -188,7 +188,7 @@ struct GameRowView: View {
         HStack(spacing: 5) {
             Text(isHome ? "@" : "")
                 .font(.caption2)
-                .foregroundStyle(colorScheme == .dark ? .secondary.opacity(0.90) : .tertiary)
+                .foregroundStyle(colorScheme == .dark ? Color.secondary.opacity(0.90) : Color.primary.opacity(0.45))
                 .frame(width: 10, alignment: .center)
 
             Text(displayName(for: team))
@@ -241,7 +241,7 @@ struct GameRowView: View {
                 Text(GameTimeFormatter.formattedScheduledTime(for: game))
                     .font(.system(.caption2, design: .default, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
+                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(
@@ -290,7 +290,7 @@ struct GameRowView: View {
             if finalText.caseInsensitiveCompare("Final") != .orderedSame {
                 Text(finalText)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
+                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(

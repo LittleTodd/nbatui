@@ -143,12 +143,12 @@ struct MenuBarPanel: View {
 
                             Text("·")
                                 .font(.caption)
-                                .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.55) : .tertiary)
+                                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.55) : Color.primary.opacity(0.45))
 
                             if !model.backendState.isRunning {
                                 Text(headerUnavailableText)
                                     .font(.caption)
-                                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.78) : .secondary)
+                                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.78) : Color.secondary)
                                     .lineLimit(1)
                             } else if model.liveGameCount > 0 {
                                 HStack(spacing: 3) {
@@ -158,19 +158,19 @@ struct MenuBarPanel: View {
                                     Text("\(model.liveGameCount) Live")
                                         .font(.caption.weight(.medium))
                                         .monospacedDigit()
-                                        .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.88) : .secondary)
+                                        .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
                                         .lineLimit(1)
                                 }
                             } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
                                 Text("Loading…")
                                     .font(.caption)
-                                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.78) : .secondary)
+                                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.78) : Color.secondary)
                                     .lineLimit(1)
                             } else {
                                 Text(headerGameCountText)
                                     .font(.caption)
                                     .monospacedDigit()
-                                    .foregroundStyle(colorScheme == .dark ? .primary.opacity(0.80) : .secondary)
+                                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.80) : Color.secondary)
                                     .lineLimit(1)
                             }
                         }
