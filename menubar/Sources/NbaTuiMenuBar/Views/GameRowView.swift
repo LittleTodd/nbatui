@@ -27,10 +27,13 @@ struct GameRowView: View {
     let game: Game
     let favoriteTricode: String
     var isPinned: Bool = false
+    var isCompact: Bool = false
     var onTogglePin: (() -> Void)? = nil
     var onSelect: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovered: Bool = false
+    @State private var isLivePulsing: Bool = false
 
     private var isFavoriteMatchup: Bool {
         game.involves(tricode: favoriteTricode)
@@ -46,15 +49,15 @@ struct GameRowView: View {
 
     private var borderColor: Color {
         if isFavoriteMatchup {
-            return Color.yellow.opacity(0.45)
+            return Color.yellow.opacity(isHovered ? 0.65 : 0.45)
         }
         if isPinned {
-            return Color.accentColor.opacity(0.65)
+            return Color.accentColor.opacity(isHovered ? 0.8 : 0.65)
         }
         if game.isLive {
-            return Color.red.opacity(0.28)
+            return Color.red.opacity(isHovered ? 0.42 : 0.28)
         }
-        return Color.primary.opacity(0.08)
+        return Color.primary.opacity(isHovered ? 0.18 : 0.08)
     }
 
     private var borderWidth: CGFloat {
@@ -66,7 +69,7 @@ struct GameRowView: View {
         let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: isCompact ? 3 : 5) {
                 teamLine(
                     team: game.awayTeam,
                     isHome: false,
@@ -85,16 +88,19 @@ struct GameRowView: View {
             rightStatusView
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.vertical, isCompact ? 6 : 9)
         .background(
             ZStack {
                 cardShape
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .fill(.thinMaterial)
+
+                cardShape
+                    .fill(Color.white.opacity(colorScheme == .dark ? (isHovered ? 0.06 : 0.03) : (isHovered ? 0.55 : 0.42)))
 
                 LinearGradient(
                     colors: [
                         Color.clear,
-                        homeAccentColor.opacity(colorScheme == .dark ? 0.12 : 0.06)
+                        homeAccentColor.opacity(colorScheme == .dark ? 0.14 : 0.07)
                     ],
                     startPoint: .leading,
                     endPoint: .trailing
@@ -106,8 +112,8 @@ struct GameRowView: View {
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: 82, height: 82)
-                            .opacity(colorScheme == .dark ? 0.17 : 0.12)
+                            .frame(width: isCompact ? 70 : 82, height: isCompact ? 70 : 82)
+                            .opacity(colorScheme == .dark ? 0.18 : 0.13)
                             .mask(
                                 LinearGradient(
                                     stops: [
@@ -126,7 +132,7 @@ struct GameRowView: View {
 
                 if game.isLive {
                     cardShape
-                        .fill(Color.red.opacity(0.05))
+                        .fill(Color.red.opacity(0.06))
                 }
             }
             .clipShape(cardShape)
@@ -136,6 +142,11 @@ struct GameRowView: View {
                 .strokeBorder(borderColor, lineWidth: borderWidth)
         )
         .contentShape(cardShape)
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.15)) {
+                isHovered = hovering
+            }
+        }
         .onTapGesture {
             onSelect?()
         }
@@ -197,11 +208,13 @@ struct GameRowView: View {
                 Button(action: onTogglePin) {
                     Image(systemName: isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.7))
+                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.8))
                         .frame(width: 20, height: 16, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .opacity(isPinned || isHovered ? 1 : 0)
+                .allowsHitTesting(isPinned || isHovered)
                 .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
             }
 
@@ -221,7 +234,7 @@ struct GameRowView: View {
                     .padding(.vertical, 3)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
+                            .fill(Color.primary.opacity(0.06))
                     )
 
                 if let countdown = GameTimeFormatter.tipOffCountdown(for: game) {
@@ -236,6 +249,12 @@ struct GameRowView: View {
                 Circle()
                     .fill(Color.red)
                     .frame(width: 5, height: 5)
+                    .opacity(isLivePulsing ? 0.35 : 1.0)
+                    .onAppear {
+                        withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                            isLivePulsing = true
+                        }
+                    }
                 Text(MenubarModel.liveStatusText(for: game))
                     .font(.caption2.weight(.semibold))
                     .monospacedDigit()
@@ -245,18 +264,21 @@ struct GameRowView: View {
             .padding(.vertical, 3)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.red.opacity(0.10))
+                    .fill(Color.red.opacity(0.12))
             )
         } else {
-            Text(MenubarModel.finalStatusText(for: game))
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
+            let finalText = MenubarModel.finalStatusText(for: game)
+            if finalText.caseInsensitiveCompare("Final") != .orderedSame {
+                Text(finalText)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+            }
         }
     }
 }
