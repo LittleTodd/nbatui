@@ -117,7 +117,7 @@ struct GameRowView: View {
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
-                            .init(color: .clear, location: 0.38),
+                            .init(color: .clear, location: 0.22),
                             .init(color: homeAmbientColor.opacity(colorScheme == .dark ? 0.16 : 0.08), location: 1.0)
                         ],
                         startPoint: .leading,
@@ -127,20 +127,21 @@ struct GameRowView: View {
                 }
                 .overlay {
                     if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
-                        let logoSize: CGFloat = isCompact ? 56 : 64
+                        let logoSize: CGFloat = isCompact ? 116 : 128
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: logoSize, height: logoSize)
-                            .opacity(colorScheme == .dark ? 0.17 : 0.11)
-                            .offset(x: 10, y: 4)
+                            .rotationEffect(.degrees(-14))
+                            .opacity(colorScheme == .dark ? 0.14 : 0.095)
+                            .offset(x: 16, y: 4)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .mask(
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),
-                                        .init(color: .clear, location: 0.42),
-                                        .init(color: .black.opacity(0.65), location: 0.70),
+                                        .init(color: .clear, location: 0.22),
+                                        .init(color: .black.opacity(0.75), location: 0.58),
                                         .init(color: .black, location: 1.0)
                                     ],
                                     startPoint: .leading,

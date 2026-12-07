@@ -45,7 +45,7 @@ enum TeamLogoCache {
             return nil
         }
 
-        let rasterized = rasterize(rawImage, maxPointDimension: 64, scale: 2.0) ?? rawImage
+        let rasterized = rasterize(rawImage, maxPointDimension: 128, scale: 2.0) ?? rawImage
         cache.setObject(rasterized, forKey: key as NSString)
         return rasterized
     }
