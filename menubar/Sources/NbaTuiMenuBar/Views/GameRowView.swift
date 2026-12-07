@@ -1,49 +1,6 @@
 import AppKit
 import SwiftUI
 
-@MainActor
-private enum TeamLogoCache {
-    private static let cache = NSCache<NSString, NSImage>()
-
-    private static let resourceBundle: Bundle? = {
-        let bundleName = "NbaTuiMenuBar_NbaTuiMenuBar.bundle"
-        let candidates: [URL?] = [
-            Bundle.main.resourceURL?.appendingPathComponent(bundleName),
-            Bundle.main.bundleURL.appendingPathComponent(bundleName),
-            Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(bundleName)
-        ]
-        for candidate in candidates {
-            if let url = candidate, let bundle = Bundle(url: url) {
-                return bundle
-            }
-        }
-        if Bundle.main.bundleURL.pathExtension.lowercased() != "app" {
-            return Bundle.module
-        }
-        return nil
-    }()
-
-    static func image(forTricode tricode: String) -> NSImage? {
-        let key = tricode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !key.isEmpty else { return nil }
-
-        if let cached = cache.object(forKey: key as NSString) {
-            return cached
-        }
-
-        let url =
-            Bundle.main.url(forResource: key, withExtension: "svg", subdirectory: "Logos")
-            ?? resourceBundle?.url(forResource: key, withExtension: "svg", subdirectory: "Logos")
-
-        guard let url, let image = NSImage(contentsOf: url) else {
-            return nil
-        }
-
-        cache.setObject(image, forKey: key as NSString)
-        return image
-    }
-}
-
 struct GameRowView: View {
     let game: Game
     let favoriteTricode: String
@@ -56,16 +13,27 @@ struct GameRowView: View {
     @State private var isHovered: Bool = false
     @State private var isLivePulsing: Bool = false
 
-    private var isFavoriteMatchup: Bool {
-        game.involves(tricode: favoriteTricode)
-    }
-
     private var awayWon: Bool {
         game.isFinal && game.awayTeam.score > game.homeTeam.score
     }
 
     private var homeWon: Bool {
         game.isFinal && game.homeTeam.score > game.awayTeam.score
+    }
+
+    private var hasStatusBadge: Bool {
+        if game.isScheduled || game.isLive {
+            return true
+        }
+        return MenubarModel.finalStatusText(for: game).caseInsensitiveCompare("Final") != .orderedSame
+    }
+
+    private var showsPinButton: Bool {
+        onTogglePin != nil && (isPinned || isHovered)
+    }
+
+    private var showsRightColumn: Bool {
+        hasStatusBadge || showsPinButton
     }
 
     private var borderColor: Color {
@@ -109,9 +77,13 @@ struct GameRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            rightStatusView
+            if showsRightColumn {
+                rightStatusView
+                    .transition(.opacity)
+            }
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 10)
+        .padding(.trailing, 14)
         .padding(.vertical, isCompact ? 6 : 9)
         .background(
             cardShape
@@ -121,14 +93,14 @@ struct GameRowView: View {
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: isCompact ? 54 : 62, height: isCompact ? 54 : 62)
-                            .opacity(colorScheme == .dark ? 0.11 : 0.08)
+                            .frame(width: isCompact ? 38 : 44, height: isCompact ? 38 : 44)
+                            .opacity(colorScheme == .dark ? 0.14 : 0.10)
                             .mask(
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),
-                                        .init(color: .black.opacity(0.65), location: 0.3),
-                                        .init(color: .black, location: 0.7),
+                                        .init(color: .black.opacity(0.75), location: 0.22),
+                                        .init(color: .black, location: 0.78),
                                         .init(color: .clear, location: 1.0)
                                     ],
                                     startPoint: .leading,
@@ -136,7 +108,7 @@ struct GameRowView: View {
                                 )
                             )
                             .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.trailing, 72)
+                            .padding(.trailing, hasStatusBadge ? 98 : 62)
                             .allowsHitTesting(false)
                     }
                 }
@@ -184,11 +156,11 @@ struct GameRowView: View {
         isEmphasized: Bool,
         score: Int?
     ) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Text(isHome ? "@" : "")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
-                .frame(width: 12, alignment: .center)
+                .frame(width: 10, alignment: .center)
 
             Text(displayName(for: team))
                 .font(.system(.subheadline, design: .rounded, weight: isEmphasized ? .semibold : .medium))
@@ -215,21 +187,21 @@ struct GameRowView: View {
 
     private var rightStatusView: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            if let onTogglePin {
+            if let onTogglePin, showsPinButton {
                 Button(action: onTogglePin) {
                     Image(systemName: isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.8))
-                        .frame(width: 20, height: 16, alignment: .trailing)
+                        .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.85))
+                        .frame(width: 18, height: 16, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .opacity(isPinned || isHovered ? 1 : 0)
-                .allowsHitTesting(isPinned || isHovered)
                 .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
             }
 
-            statusBadge
+            if hasStatusBadge {
+                statusBadge
+            }
         }
     }
 
