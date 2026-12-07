@@ -69,24 +69,27 @@ struct GameRowView: View {
     }
 
     private var borderColor: Color {
-        if isFavoriteMatchup {
-            return Color.yellow.opacity(isHovered ? 0.65 : 0.45)
-        }
         if isPinned {
-            return Color.accentColor.opacity(isHovered ? 0.8 : 0.65)
+            return Color.accentColor.opacity(isHovered ? 0.75 : 0.55)
         }
         if game.isLive {
-            return Color.red.opacity(isHovered ? 0.42 : 0.28)
+            return Color.red.opacity(isHovered ? 0.42 : 0.25)
         }
         return Color.primary.opacity(isHovered ? 0.18 : 0.08)
     }
 
     private var borderWidth: CGFloat {
-        (isFavoriteMatchup || isPinned) ? 1.5 : 1
+        isPinned ? 1.5 : 1
+    }
+
+    private var cardSurfaceColor: Color {
+        if colorScheme == .dark {
+            return Color.white.opacity(isHovered ? 0.11 : 0.07)
+        }
+        return Color.white.opacity(isHovered ? 0.90 : 0.78)
     }
 
     var body: some View {
-        let homeAccentColor = NBATeams.team(forTricode: game.homeTeam.teamTricode)?.primaryColor ?? .secondary
         let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
         HStack(spacing: 8) {
@@ -111,52 +114,39 @@ struct GameRowView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, isCompact ? 6 : 9)
         .background(
-            ZStack {
-                cardShape
-                    .fill(.thinMaterial)
-
-                cardShape
-                    .fill(Color.white.opacity(colorScheme == .dark ? (isHovered ? 0.06 : 0.03) : (isHovered ? 0.55 : 0.42)))
-
-                LinearGradient(
-                    colors: [
-                        Color.clear,
-                        homeAccentColor.opacity(colorScheme == .dark ? 0.14 : 0.07)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-
-                if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
-                    HStack {
-                        Spacer()
+            cardShape
+                .fill(cardSurfaceColor)
+                .overlay {
+                    if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: isCompact ? 70 : 82, height: isCompact ? 70 : 82)
-                            .opacity(colorScheme == .dark ? 0.18 : 0.13)
+                            .frame(width: isCompact ? 54 : 62, height: isCompact ? 54 : 62)
+                            .opacity(colorScheme == .dark ? 0.11 : 0.08)
                             .mask(
                                 LinearGradient(
                                     stops: [
                                         .init(color: .clear, location: 0.0),
-                                        .init(color: .black.opacity(0.6), location: 0.4),
-                                        .init(color: .black, location: 1.0)
+                                        .init(color: .black.opacity(0.65), location: 0.3),
+                                        .init(color: .black, location: 0.7),
+                                        .init(color: .clear, location: 1.0)
                                     ],
                                     startPoint: .leading,
                                     endPoint: .trailing
                                 )
                             )
-                            .offset(x: -36, y: 2)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.trailing, 72)
+                            .allowsHitTesting(false)
                     }
-                    .allowsHitTesting(false)
                 }
-
-                if game.isLive {
-                    cardShape
-                        .fill(Color.red.opacity(0.06))
+                .overlay {
+                    if game.isLive {
+                        cardShape
+                            .fill(Color.red.opacity(0.05))
+                    }
                 }
-            }
-            .clipShape(cardShape)
+                .clipShape(cardShape)
         )
         .overlay(
             cardShape
