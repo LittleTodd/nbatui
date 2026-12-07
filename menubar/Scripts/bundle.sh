@@ -32,6 +32,11 @@ if [[ -d "$RESOURCE_BUNDLE" ]]; then
     cp -R "$RESOURCE_BUNDLE" "$RESOURCES_DIR/"
 fi
 
+LOGOS_DIR="$ROOT_DIR/Sources/NbaTuiMenuBar/Resources/Logos"
+if [[ -d "$LOGOS_DIR" ]]; then
+    cp -R "$LOGOS_DIR" "$RESOURCES_DIR/Logos"
+fi
+
 SIGN_ID="${SIGN_IDENTITY:--}"
 codesign --force --sign "$SIGN_ID" "$APP_BUNDLE"
 

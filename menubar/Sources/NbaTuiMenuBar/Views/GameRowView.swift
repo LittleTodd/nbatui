@@ -5,6 +5,24 @@ import SwiftUI
 private enum TeamLogoCache {
     private static let cache = NSCache<NSString, NSImage>()
 
+    private static let resourceBundle: Bundle? = {
+        let bundleName = "NbaTuiMenuBar_NbaTuiMenuBar.bundle"
+        let candidates: [URL?] = [
+            Bundle.main.resourceURL?.appendingPathComponent(bundleName),
+            Bundle.main.bundleURL.appendingPathComponent(bundleName),
+            Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(bundleName)
+        ]
+        for candidate in candidates {
+            if let url = candidate, let bundle = Bundle(url: url) {
+                return bundle
+            }
+        }
+        if Bundle.main.bundleURL.pathExtension.lowercased() != "app" {
+            return Bundle.module
+        }
+        return nil
+    }()
+
     static func image(forTricode tricode: String) -> NSImage? {
         let key = tricode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !key.isEmpty else { return nil }
@@ -13,8 +31,11 @@ private enum TeamLogoCache {
             return cached
         }
 
-        guard let url = Bundle.module.url(forResource: key, withExtension: "svg", subdirectory: "Logos"),
-              let image = NSImage(contentsOf: url) else {
+        let url =
+            Bundle.main.url(forResource: key, withExtension: "svg", subdirectory: "Logos")
+            ?? resourceBundle?.url(forResource: key, withExtension: "svg", subdirectory: "Logos")
+
+        guard let url, let image = NSImage(contentsOf: url) else {
             return nil
         }
 
