@@ -3,7 +3,7 @@ import SwiftUI
 
 struct MenuBarPanel: View {
     @Bindable var model: MenubarModel
-    @State private var listContentHeight: CGFloat = 0
+    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -134,7 +134,6 @@ struct MenuBarPanel: View {
                             Text(headerDateText)
                                 .font(.system(.caption, design: .rounded, weight: .semibold))
                                 .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
 
                             Text("·")
                                 .font(.caption)
@@ -145,7 +144,6 @@ struct MenuBarPanel: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
                             } else if model.liveGameCount > 0 {
                                 HStack(spacing: 3) {
                                     Circle()
@@ -156,24 +154,21 @@ struct MenuBarPanel: View {
                                         .monospacedDigit()
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
-                                        .fixedSize(horizontal: true, vertical: false)
                                 }
                             } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
                                 Text("Loading…")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
                             } else {
                                 Text(headerGameCountText)
                                     .font(.caption)
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
-                        .padding(.horizontal, 4)
+                        .frame(width: 146, alignment: .center)
                         .padding(.vertical, 5)
                     }
                     .buttonStyle(.plain)
@@ -192,7 +187,7 @@ struct MenuBarPanel: View {
                     .help("Next day (→ or ])")
                 }
                 .padding(.horizontal, 2)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular, in: .capsule)
                 .transaction { $0.animation = nil }
 
                 if !model.isViewingToday {
@@ -207,7 +202,6 @@ struct MenuBarPanel: View {
                             .padding(.vertical, 5)
                     }
                     .buttonStyle(.plain)
-                    .keyboardShortcut("t", modifiers: [])
                     .contentShape(.capsule)
                     .glassEffect(.regular.interactive(), in: .capsule)
                     .transaction { $0.animation = nil }
@@ -341,79 +335,81 @@ struct MenuBarPanel: View {
                 emptyStateCard
             }
         } else {
-            let needsScrollFade = listContentHeight > 460
+            let estimatedHeight = estimatedGamesContentHeight
+            let needsScrollFade = estimatedHeight > 460
             let scrollBottomPadding: CGFloat = needsScrollFade ? 16 : 2
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Color.clear
-                            .frame(height: 0)
-                            .id("gamesTop")
+            let resolvedHeight = min(estimatedHeight + scrollBottomPadding, 460)
 
-                        if !model.liveGames.isEmpty {
-                            sectionHeader("Live")
-                            ForEach(model.liveGames) { game in
-                                gameRow(for: game)
-                            }
-                        }
-
-                        if !model.scheduledGames.isEmpty {
-                            sectionHeader("Scheduled")
-                            ForEach(model.scheduledGames) { game in
-                                gameRow(for: game)
-                            }
-                        }
-
-                        if !model.finalGames.isEmpty {
-                            sectionHeader("Final")
-                            ForEach(model.finalGames) { game in
-                                gameRow(for: game)
-                            }
-                        }
-                    }
-                    .padding(.top, 2)
-                    .onGeometryChange(for: CGFloat.self) { geometry in
-                        ceil(geometry.size.height)
-                    } action: { newHeight in
-                        if abs(newHeight - listContentHeight) > 0.5 {
-                            listContentHeight = newHeight
-                        }
-                    }
-                    .padding(.bottom, scrollBottomPadding)
-                }
-                .scrollIndicators(.hidden)
-                .frame(height: listContentHeight > 0 ? min(listContentHeight + scrollBottomPadding, 460) : nil)
-                .frame(maxHeight: 460)
-                .mask {
-                    if needsScrollFade {
-                        VStack(spacing: 0) {
-                            Color.black
-                            LinearGradient(
-                                colors: [.black, .clear],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .frame(height: 20)
-                        }
-                    } else {
-                        Color.black
-                    }
-                }
-                .onAppear {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 7) {
                     if !model.liveGames.isEmpty {
-                        proxy.scrollTo("gamesTop", anchor: .top)
+                        sectionHeader("Live")
+                        ForEach(model.liveGames) { game in
+                            gameRow(for: game)
+                        }
+                    }
+
+                    if !model.scheduledGames.isEmpty {
+                        sectionHeader("Scheduled")
+                        ForEach(model.scheduledGames) { game in
+                            gameRow(for: game)
+                        }
+                    }
+
+                    if !model.finalGames.isEmpty {
+                        sectionHeader("Final")
+                        ForEach(model.finalGames) { game in
+                            gameRow(for: game)
+                        }
                     }
                 }
-                .onChange(of: model.popoverOpenCount) { _, _ in
-                    if !model.liveGames.isEmpty {
-                        proxy.scrollTo("gamesTop", anchor: .top)
-                    }
-                }
-                .onChange(of: model.selectedDateString) { _, _ in
-                    proxy.scrollTo("gamesTop", anchor: .top)
+                .padding(.top, 2)
+                .padding(.bottom, scrollBottomPadding)
+            }
+            .scrollPosition($scrollPosition)
+            .scrollIndicators(.hidden)
+            .frame(height: resolvedHeight)
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(
+                        colors: [.black, needsScrollFade ? .clear : .black],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: needsScrollFade ? 20 : 0)
                 }
             }
+            .onChange(of: model.popoverOpenCount) { _, _ in
+                if !model.liveGames.isEmpty {
+                    scrollPosition.scrollTo(edge: .top)
+                }
+            }
+            .onChange(of: model.selectedDateString) { _, _ in
+                scrollPosition.scrollTo(edge: .top)
+            }
         }
+    }
+
+    private var estimatedGamesContentHeight: CGFloat {
+        let isCompact = model.games.count >= 10
+        let rowHeight: CGFloat = isCompact ? 52 : 62
+        let headerHeight: CGFloat = 20
+        let spacing: CGFloat = 7
+
+        let sectionCount =
+            (model.liveGames.isEmpty ? 0 : 1) +
+            (model.scheduledGames.isEmpty ? 0 : 1) +
+            (model.finalGames.isEmpty ? 0 : 1)
+        let totalItems = sectionCount + model.games.count
+        guard totalItems > 0 else { return 0 }
+
+        let total =
+            CGFloat(sectionCount) * headerHeight +
+            CGFloat(model.games.count) * rowHeight +
+            CGFloat(max(0, totalItems - 1)) * spacing +
+            4
+        return ceil(total)
     }
 
     private func gameRow(for game: Game) -> some View {

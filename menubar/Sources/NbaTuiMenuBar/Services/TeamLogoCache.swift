@@ -1,37 +1,35 @@
 import AppKit
 import SwiftUI
 
-private final class TeamLogoStore: @unchecked Sendable {
-    static let shared = TeamLogoStore()
-
-    private let cache = NSCache<NSString, NSImage>()
-    private let resourceBundle: Bundle?
-    private let lock = NSLock()
-    private var hasStartedPrewarm = false
-
-    private init() {
+@MainActor
+enum TeamLogoCache {
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
         cache.countLimit = 64
+        return cache
+    }()
 
+    private static var hasStartedPrewarm = false
+
+    private static let resourceBundle: Bundle? = {
         let bundleName = "NbaTuiMenuBar_NbaTuiMenuBar.bundle"
         let candidates: [URL?] = [
             Bundle.main.resourceURL?.appendingPathComponent(bundleName),
             Bundle.main.bundleURL.appendingPathComponent(bundleName),
             Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(bundleName)
         ]
-        var foundBundle: Bundle?
         for candidate in candidates {
             if let url = candidate, let bundle = Bundle(url: url) {
-                foundBundle = bundle
-                break
+                return bundle
             }
         }
-        if foundBundle == nil, Bundle.main.bundleURL.pathExtension.lowercased() != "app" {
-            foundBundle = Bundle.module
+        if Bundle.main.bundleURL.pathExtension.lowercased() != "app" {
+            return Bundle.module
         }
-        self.resourceBundle = foundBundle
-    }
+        return nil
+    }()
 
-    func image(forTricode tricode: String) -> NSImage? {
+    static func image(forTricode tricode: String) -> NSImage? {
         let key = tricode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard !key.isEmpty else { return nil }
 
@@ -47,24 +45,22 @@ private final class TeamLogoStore: @unchecked Sendable {
             return nil
         }
 
-        let rasterized = Self.rasterize(rawImage, maxPointDimension: 64, scale: 2.0) ?? rawImage
+        let rasterized = rasterize(rawImage, maxPointDimension: 64, scale: 2.0) ?? rawImage
         cache.setObject(rasterized, forKey: key as NSString)
         return rasterized
     }
 
-    func prewarmAllLogos() {
-        lock.lock()
-        guard !hasStartedPrewarm else {
-            lock.unlock()
-            return
-        }
+    static func prewarmAllLogos() {
+        guard !hasStartedPrewarm else { return }
         hasStartedPrewarm = true
-        lock.unlock()
 
         let tricodes = NBATeams.all.map(\.tricode)
-        Task.detached(priority: .utility) {
+        Task { @MainActor in
+            // Rasterize incrementally on MainActor to keep AppKit/CoreSVG strictly main-thread-safe
+            // without blocking UI responsiveness.
             for tricode in tricodes {
-                _ = TeamLogoStore.shared.image(forTricode: tricode)
+                _ = image(forTricode: tricode)
+                try? await Task.sleep(for: .milliseconds(8))
             }
         }
     }
@@ -125,17 +121,6 @@ private final class TeamLogoStore: @unchecked Sendable {
         let bitmapImage = NSImage(size: pointSize)
         bitmapImage.addRepresentation(rep)
         return bitmapImage
-    }
-}
-
-@MainActor
-enum TeamLogoCache {
-    static func image(forTricode tricode: String) -> NSImage? {
-        TeamLogoStore.shared.image(forTricode: tricode)
-    }
-
-    static func prewarmAllLogos() {
-        TeamLogoStore.shared.prewarmAllLogos()
     }
 }
 

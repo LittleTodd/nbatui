@@ -11,7 +11,6 @@ struct GameDetailView: View {
     let game: Game
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var detailContentHeight: CGFloat = 0
     @State private var selectedTeamTab: TeamTab = .away
     @State private var isLivePulsing: Bool = false
 
@@ -79,8 +78,10 @@ struct GameDetailView: View {
             colorScheme: colorScheme
         )
 
-        let needsScrollFade = detailContentHeight > 460
-        let scrollBottomPadding: CGFloat = needsScrollFade ? 18 : 2
+        let isBoxScore = !game.isScheduled && model.detailBoxScore != nil
+        let resolvedHeight: CGFloat = isBoxScore ? 460 : 250
+        let scrollBottomPadding: CGFloat = isBoxScore ? 18 : 2
+
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 matchupHeaderCard
@@ -92,31 +93,19 @@ struct GameDetailView: View {
                 }
             }
             .padding(.top, 2)
-            .onGeometryChange(for: CGFloat.self) { geometry in
-                ceil(geometry.size.height)
-            } action: { newHeight in
-                if abs(newHeight - detailContentHeight) > 0.5 {
-                    detailContentHeight = newHeight
-                }
-            }
             .padding(.bottom, scrollBottomPadding)
         }
         .scrollIndicators(.hidden)
-        .frame(height: detailContentHeight > 0 ? min(detailContentHeight + scrollBottomPadding, 460) : nil)
-        .frame(maxHeight: 460)
+        .frame(height: resolvedHeight)
         .mask {
-            if needsScrollFade {
-                VStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(
-                        colors: [.black, .clear],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: 22)
-                }
-            } else {
+            VStack(spacing: 0) {
                 Color.black
+                LinearGradient(
+                    colors: [.black, isBoxScore ? .clear : .black],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: isBoxScore ? 22 : 0)
             }
         }
         .onAppear {
