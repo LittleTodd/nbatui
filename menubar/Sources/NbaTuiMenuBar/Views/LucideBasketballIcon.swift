@@ -106,6 +106,16 @@ enum LucideBasketballGlyph {
             let seamsPath = makeSeamsCGPath(in: rect)
             let fullPath = makeCGPath(in: rect)
 
+            // Draw base outline (circle + seams) for the unfilled region
+            context.saveGState()
+            context.addPath(fullPath)
+            context.setStrokeColor(CGColor(gray: 0, alpha: 1))
+            context.setLineWidth(strokeWidth * scale)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.strokePath()
+            context.restoreGState()
+
             if quantized > 0 {
                 let fillHeight = rect.height * CGFloat(quantized)
                 let fillRect = CGRect(
@@ -123,24 +133,24 @@ enum LucideBasketballGlyph {
                 context.setFillColor(CGColor(gray: 0, alpha: 1))
                 context.fill(fillRect)
 
+                // Punch out crisp transparent basketball seams inside the filled area
                 context.setBlendMode(.clear)
                 context.addPath(seamsPath)
                 context.setStrokeColor(CGColor(gray: 0, alpha: 1))
-                context.setLineWidth(strokeWidth * scale)
+                context.setLineWidth(strokeWidth * scale * 1.15)
                 context.setLineCap(.round)
                 context.setLineJoin(.round)
                 context.strokePath()
                 context.restoreGState()
-            }
 
-            context.saveGState()
-            context.addPath(fullPath)
-            context.setStrokeColor(CGColor(gray: 0, alpha: 1))
-            context.setLineWidth(strokeWidth * scale)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.strokePath()
-            context.restoreGState()
+                // Re-stroke only the outer circle rim so edges stay crisp without covering seams
+                context.saveGState()
+                context.addPath(circlePath)
+                context.setStrokeColor(CGColor(gray: 0, alpha: 1))
+                context.setLineWidth(strokeWidth * scale)
+                context.strokePath()
+                context.restoreGState()
+            }
             return true
         }
         image.isTemplate = true

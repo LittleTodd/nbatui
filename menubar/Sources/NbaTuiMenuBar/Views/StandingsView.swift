@@ -75,7 +75,7 @@ struct StandingsView: View {
                 }
             }
             .padding(14)
-            .frame(width: 448, alignment: .top)
+            .frame(width: 404, alignment: .top)
             .fixedSize(horizontal: false, vertical: true)
             .background(
                 ZStack {
@@ -110,7 +110,7 @@ struct StandingsView: View {
 
             Spacer(minLength: 0)
         }
-        .frame(width: 448, height: maxHeight, alignment: .top)
+        .frame(width: 404, height: maxHeight, alignment: .top)
         .task {
             await refreshStandings(force: false)
             pickInitialConferenceIfNeeded()
@@ -204,23 +204,23 @@ struct StandingsView: View {
         let leader = entries.first
 
         return VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Text("#")
-                    .frame(width: 20, alignment: .center)
+                    .frame(width: 18, alignment: .center)
                 Text("TEAM")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("W")
-                    .frame(width: 26, alignment: .trailing)
+                    .frame(width: 24, alignment: .trailing)
                 Text("L")
-                    .frame(width: 26, alignment: .trailing)
+                    .frame(width: 24, alignment: .trailing)
                 Text("PCT")
-                    .frame(width: 38, alignment: .trailing)
-                Text("GB")
-                    .frame(width: 32, alignment: .trailing)
-                Text("L10")
                     .frame(width: 34, alignment: .trailing)
+                Text("GB")
+                    .frame(width: 28, alignment: .trailing)
+                Text("L10")
+                    .frame(width: 32, alignment: .trailing)
                 Text("STRK")
-                    .frame(width: 36, alignment: .trailing)
+                    .frame(width: 32, alignment: .trailing)
             }
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
@@ -266,7 +266,7 @@ struct StandingsView: View {
         let isWinStreak = streakText.uppercased().hasPrefix("W")
         let isLossStreak = streakText.uppercased().hasPrefix("L")
 
-        return HStack(spacing: 6) {
+        return HStack(spacing: 5) {
             Text("\(entry.playoffRank)")
                 .font(.system(.caption2, design: .rounded, weight: isPlayoffSeed ? .bold : .medium))
                 .monospacedDigit()
@@ -275,7 +275,7 @@ struct StandingsView: View {
                         ? Color.primary
                         : (isPlayInSeed ? Color.orange : Color.secondary)
                 )
-                .frame(width: 20, alignment: .center)
+                .frame(width: 18, alignment: .center)
 
             HStack(spacing: 6) {
                 TeamLogoView(tricode: tricode, size: 16)
@@ -283,6 +283,7 @@ struct StandingsView: View {
                     .font(.system(.caption, design: .rounded, weight: isFavorite ? .bold : .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.88)
                 if isFavorite {
                     Image(systemName: "star.fill")
                         .font(.system(size: 8.5))
@@ -294,31 +295,31 @@ struct StandingsView: View {
             Text("\(entry.wins)")
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
-                .frame(width: 26, alignment: .trailing)
+                .frame(width: 24, alignment: .trailing)
 
             Text("\(entry.losses)")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .frame(width: 26, alignment: .trailing)
+                .frame(width: 24, alignment: .trailing)
 
             Text(formattedWinPct(wins: entry.wins, losses: entry.losses))
                 .font(.caption2)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .frame(width: 38, alignment: .trailing)
+                .frame(width: 34, alignment: .trailing)
 
             Text(formattedGamesBack(entry: entry, leader: leader))
                 .font(.caption2)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .frame(width: 32, alignment: .trailing)
+                .frame(width: 28, alignment: .trailing)
 
             Text(entry.l10.isEmpty ? "–" : entry.l10)
                 .font(.caption2)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .trailing)
+                .frame(width: 32, alignment: .trailing)
 
             Text(streakText.isEmpty ? "–" : streakText)
                 .font(.caption2.weight(.semibold))
@@ -326,7 +327,7 @@ struct StandingsView: View {
                 .foregroundStyle(
                     isWinStreak ? Color.green : (isLossStreak ? Color.red : Color.secondary)
                 )
-                .frame(width: 36, alignment: .trailing)
+                .frame(width: 32, alignment: .trailing)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4.5)

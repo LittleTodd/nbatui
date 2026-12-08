@@ -18,7 +18,7 @@ final class StandingsWindowController {
     private var animationTask: Task<Void, Never>?
     private var anchorObservers: [NSObjectProtocol] = []
 
-    private let panelWidth: CGFloat = 448
+    private let panelWidth: CGFloat = 404
     private let panelMaxHeight: CGFloat = 560
 
     private init() {}

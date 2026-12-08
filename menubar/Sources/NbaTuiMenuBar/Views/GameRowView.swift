@@ -149,7 +149,14 @@ struct GameRowView: View {
                         stops: [
                             .init(color: .clear, location: 0.0),
                             .init(color: .clear, location: 0.22),
-                            .init(color: homeAmbientColor.opacity(colorScheme == .dark ? 0.16 : 0.10), location: 1.0)
+                            .init(
+                                color: homeAmbientColor.opacity(
+                                    colorScheme == .dark
+                                        ? (isHovered ? 0.22 : 0.16)
+                                        : (isHovered ? 0.14 : 0.10)
+                                ),
+                                location: 1.0
+                            )
                         ],
                         startPoint: .leading,
                         endPoint: .trailing
@@ -163,9 +170,15 @@ struct GameRowView: View {
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: logoSize, height: logoSize)
-                            .rotationEffect(.degrees(-14))
-                            .opacity(colorScheme == .dark ? 0.14 : 0.11)
-                            .offset(x: 16, y: 4)
+                            .scaleEffect(isHovered ? 1.12 : 1.0)
+                            .rotationEffect(.degrees(isHovered ? -11 : -14))
+                            .blur(radius: isHovered ? 0 : 0.7)
+                            .opacity(
+                                colorScheme == .dark
+                                    ? (isHovered ? 0.23 : 0.14)
+                                    : (isHovered ? 0.17 : 0.11)
+                            )
+                            .offset(x: isHovered ? 12 : 16, y: isHovered ? 2 : 4)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .mask(
                                 LinearGradient(
@@ -201,7 +214,7 @@ struct GameRowView: View {
         }
         .contentShape(cardShape)
         .onHover { hovering in
-            withAnimation(.easeInOut(duration: 0.15)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 isHovered = hovering
             }
         }
