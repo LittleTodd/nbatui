@@ -53,6 +53,19 @@ struct MenuBarPanel: View {
         .onDisappear {
             StandingsWindowController.shared.closeImmediately()
         }
+        .onChange(of: model.showingSettings) { _, isShowing in
+            if isShowing {
+                StandingsWindowController.shared.closeAnimated()
+            }
+        }
+        .onChange(of: model.selectedDetailGame?.gameId) { _, gameId in
+            if gameId != nil {
+                StandingsWindowController.shared.closeAnimated()
+            }
+        }
+        .onChange(of: model.selectedDateString) { _, _ in
+            StandingsWindowController.shared.closeAnimated()
+        }
     }
 
     // MARK: - Header
@@ -211,6 +224,7 @@ struct MenuBarPanel: View {
                 GlassEffectContainer(spacing: 4) {
                     HStack(spacing: 4) {
                         Button {
+                            StandingsWindowController.shared.closeAnimated()
                             Task {
                                 await model.refresh()
                             }
@@ -602,6 +616,7 @@ struct MenuBarPanel: View {
                     .help(l10n.t("View Eastern & Western Conference Standings (⌘S)", "查看东西部联盟排名 (⌘S)"))
 
                     Button {
+                        StandingsWindowController.shared.closeAnimated()
                         model.openNbaTui()
                     } label: {
                         Label(l10n.t("Open nbatui", "打开 nbatui"), systemImage: "terminal")

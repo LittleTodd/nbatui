@@ -148,7 +148,17 @@ final class StandingsWindowController {
             }
         }
 
-        anchorObservers = [willClose, didResignApp]
+        let didResizeAnchor = center.addObserver(
+            forName: NSWindow.didResizeNotification,
+            object: anchorWindow,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closeAnimated()
+            }
+        }
+
+        anchorObservers = [willClose, didResignApp, didResizeAnchor]
     }
 
     private func clearAnchorObservers() {
