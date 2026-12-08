@@ -28,9 +28,9 @@ enum AppFontTheme: String, CaseIterable, Identifiable, Sendable {
         case .system:
             return l10n.t("SF Pro Rounded · PingFang SC", "SF Pro Rounded · 苹方")
         case .broadcast:
-            return l10n.t("Barlow + Condensed · LXGW Neo XiHei", "Barlow + Condensed · 霞鹜新晰黑")
+            return l10n.t("Barlow + Condensed · System CJK", "Barlow + Condensed · 系统默认中文")
         case .minimal:
-            return l10n.t("Inter · Noto Sans SC", "Inter · 思源黑体")
+            return l10n.t("Inter · System CJK", "Inter · 系统默认中文")
         }
     }
 
@@ -112,22 +112,15 @@ struct AppTypography {
 
     @MainActor
     func ui(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        if language == .zh {
+            return .system(size: size, weight: weight, design: .rounded)
+        }
         switch theme {
         case .system:
             return .system(size: size, weight: weight, design: .rounded)
         case .broadcast:
-            if language == .zh {
-                return Font.custom("LXGWNeoXiHei", size: size).weight(weight)
-            }
             return barlowFont(size: size, weight: weight)
         case .minimal:
-            if language == .zh {
-                return AppFontRegistry.variableFont(
-                    postScriptName: "NotoSansSC-Thin",
-                    size: size,
-                    weightValue: numericWeight(for: weight)
-                )
-            }
             return AppFontRegistry.variableFont(
                 postScriptName: "Inter-Regular",
                 size: size,
