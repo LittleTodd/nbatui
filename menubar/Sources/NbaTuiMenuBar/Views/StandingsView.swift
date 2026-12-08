@@ -16,6 +16,7 @@ struct StandingsView: View {
 
     @Bindable var model: MenubarModel
     @Bindable var presentationState: StandingsPresentationState
+    var maxHeight: CGFloat = 560
     var onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -40,69 +41,76 @@ struct StandingsView: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 10) {
-            headerBar
-            conferenceTabs
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                headerBar
+                conferenceTabs
 
-            if isLoading && model.standingsByTeamId.isEmpty {
-                VStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Loading NBA standings…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if entriesForSelectedConference.isEmpty {
-                VStack(spacing: 10) {
-                    Text("Standings unavailable")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Make sure the local nbatui data service is running.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Button("Retry") {
-                        Task { await refreshStandings(force: true) }
+                if isLoading && model.standingsByTeamId.isEmpty {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Loading NBA standings…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .controlSize(.small)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                standingsTable(entries: entriesForSelectedConference)
-            }
-        }
-        .padding(14)
-        .frame(width: 448, height: 590, alignment: .top)
-        .background(
-            ZStack {
-                shape.fill(.ultraThinMaterial)
-                if colorScheme == .dark {
-                    shape.fill(Color.black.opacity(0.18))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 180)
+                } else if entriesForSelectedConference.isEmpty {
+                    VStack(spacing: 10) {
+                        Text("Standings unavailable")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Make sure the local nbatui data service is running.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Retry") {
+                            Task { await refreshStandings(force: true) }
+                        }
+                        .controlSize(.small)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 180)
                 } else {
-                    shape.fill(Color.white.opacity(0.18))
+                    standingsTable(entries: entriesForSelectedConference)
                 }
             }
-        )
-        .overlay(
-            shape.strokeBorder(
-                colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.65),
-                lineWidth: 1
+            .padding(14)
+            .frame(width: 448, alignment: .top)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    if colorScheme == .dark {
+                        shape.fill(Color.black.opacity(0.18))
+                    } else {
+                        shape.fill(Color.white.opacity(0.18))
+                    }
+                }
             )
-        )
-        .clipShape(shape)
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.16),
-            radius: 12,
-            x: 0,
-            y: 6
-        )
-        .scaleEffect(
-            x: presentationState.isPresented ? 1.0 : 0.96,
-            y: presentationState.isPresented ? 1.0 : 0.06,
-            anchor: .top
-        )
-        .offset(y: presentationState.isPresented ? 0 : -10)
-        .opacity(presentationState.isPresented ? 1.0 : 0.0)
-        .padding(.bottom, 12)
+            .overlay(
+                shape.strokeBorder(
+                    colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.65),
+                    lineWidth: 1
+                )
+            )
+            .clipShape(shape)
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.16),
+                radius: 12,
+                x: 0,
+                y: 6
+            )
+            .scaleEffect(
+                x: presentationState.isPresented ? 1.0 : 0.96,
+                y: presentationState.isPresented ? 1.0 : 0.06,
+                anchor: .top
+            )
+            .offset(y: presentationState.isPresented ? 0 : -10)
+            .opacity(presentationState.isPresented ? 1.0 : 0.0)
+
+            Spacer(minLength: 0)
+        }
+        .frame(width: 448, height: maxHeight, alignment: .top)
         .task {
             await refreshStandings(force: false)
             pickInitialConferenceIfNeeded()
@@ -150,12 +158,11 @@ struct StandingsView: View {
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)
-            .keyboardShortcut(.escape, modifiers: [])
             .background(
                 Capsule()
                     .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
             )
-            .help("Close standings (Esc)")
+            .help("Close standings")
         }
     }
 
@@ -223,21 +230,18 @@ struct StandingsView: View {
             Divider()
                 .opacity(colorScheme == .dark ? 0.35 : 0.6)
 
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                        standingRow(entry: entry, leader: leader, index: index)
+            VStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    standingRow(entry: entry, leader: leader, index: index)
 
-                        if entry.playoffRank == 6 {
-                            cutoffDivider(label: "Play-In Cutoff")
-                        } else if entry.playoffRank == 10 {
-                            cutoffDivider(label: "Lottery Cutoff")
-                        }
+                    if entry.playoffRank == 6 {
+                        cutoffDivider(label: "Play-In Cutoff")
+                    } else if entry.playoffRank == 10 {
+                        cutoffDivider(label: "Lottery Cutoff")
                     }
                 }
-                .padding(.vertical, 2)
             }
-            .scrollIndicators(.hidden)
+            .padding(.vertical, 3)
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)

@@ -47,6 +47,9 @@ struct MenuBarPanel: View {
         .onAppear {
             model.popoverDidOpen()
         }
+        .onDisappear {
+            StandingsWindowController.shared.closeImmediately()
+        }
     }
 
     // MARK: - Header

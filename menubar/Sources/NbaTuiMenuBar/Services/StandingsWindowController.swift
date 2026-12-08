@@ -12,17 +12,19 @@ final class StandingsPresentationState {
 final class StandingsWindowController {
     static let shared = StandingsWindowController()
 
-    private var window: NSWindow?
+    private var panel: NSPanel?
+    private weak var attachedAnchorWindow: NSWindow?
     private let presentationState = StandingsPresentationState()
     private var animationTask: Task<Void, Never>?
+    private var anchorObservers: [NSObjectProtocol] = []
 
-    private let windowWidth: CGFloat = 448
-    private let windowHeight: CGFloat = 602
+    private let panelWidth: CGFloat = 448
+    private let panelMaxHeight: CGFloat = 560
 
     private init() {}
 
     var isVisible: Bool {
-        window?.isVisible == true && presentationState.isPresented
+        panel?.isVisible == true && presentationState.isPresented
     }
 
     func toggle(model: MenubarModel, anchorWindow: NSWindow?) {
@@ -43,43 +45,51 @@ final class StandingsWindowController {
         let rootView = StandingsView(
             model: model,
             presentationState: presentationState,
+            maxHeight: panelMaxHeight,
             onClose: { [weak self] in
                 self?.closeAnimated()
             }
         )
 
-        if let existing = window {
+        let activePanel: NSPanel
+        if let existing = panel {
+            detachFromAnchor()
             existing.contentViewController = NSHostingController(rootView: rootView)
             existing.setFrame(targetFrame, display: true)
-            NSApp.activate(ignoringOtherApps: true)
-            existing.makeKeyAndOrderFront(nil)
+            activePanel = existing
         } else {
             let hostingController = NSHostingController(rootView: rootView)
-            let newWindow = NSWindow(
+            let newPanel = NSPanel(
                 contentRect: targetFrame,
-                styleMask: [.titled, .closable, .fullSizeContentView],
+                styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
-            newWindow.title = "NBA Standings"
-            newWindow.titleVisibility = .hidden
-            newWindow.titlebarAppearsTransparent = true
-            newWindow.standardWindowButton(.closeButton)?.isHidden = true
-            newWindow.standardWindowButton(.miniaturizeButton)?.isHidden = true
-            newWindow.standardWindowButton(.zoomButton)?.isHidden = true
-            newWindow.isMovableByWindowBackground = true
-            newWindow.isReleasedWhenClosed = false
-            newWindow.backgroundColor = .clear
-            newWindow.isOpaque = false
-            newWindow.hasShadow = false
-            newWindow.level = anchorWindow?.level ?? .floating
-            newWindow.contentViewController = hostingController
-            newWindow.setFrame(targetFrame, display: true)
+            newPanel.becomesKeyOnlyIfNeeded = true
+            newPanel.hidesOnDeactivate = false
+            newPanel.isFloatingPanel = true
+            newPanel.isMovableByWindowBackground = true
+            newPanel.isReleasedWhenClosed = false
+            newPanel.backgroundColor = .clear
+            newPanel.isOpaque = false
+            newPanel.hasShadow = false
+            newPanel.level = anchorWindow?.level ?? .popUpMenu
+            newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            newPanel.contentViewController = hostingController
+            newPanel.setFrame(targetFrame, display: true)
 
-            self.window = newWindow
-            NSApp.activate(ignoringOtherApps: true)
-            newWindow.makeKeyAndOrderFront(nil)
+            self.panel = newPanel
+            activePanel = newPanel
         }
+
+        if let anchorWindow {
+            activePanel.level = anchorWindow.level
+            anchorWindow.addChildWindow(activePanel, ordered: .above)
+            attachedAnchorWindow = anchorWindow
+            observeAnchorWindow(anchorWindow)
+        }
+
+        activePanel.orderFront(nil)
 
         animationTask = Task { @MainActor [weak self] in
             await Task.yield()
@@ -91,7 +101,7 @@ final class StandingsWindowController {
     }
 
     func closeAnimated() {
-        guard let window, window.isVisible else { return }
+        guard let panel, panel.isVisible else { return }
         animationTask?.cancel()
 
         withAnimation(.easeIn(duration: 0.18)) {
@@ -101,32 +111,83 @@ final class StandingsWindowController {
         animationTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(190))
             guard let self, !Task.isCancelled, !self.presentationState.isPresented else { return }
-            self.window?.orderOut(nil)
+            self.detachFromAnchor()
+            self.panel?.orderOut(nil)
         }
+    }
+
+    func closeImmediately() {
+        animationTask?.cancel()
+        animationTask = nil
+        presentationState.isPresented = false
+        detachFromAnchor()
+        panel?.orderOut(nil)
+    }
+
+    private func observeAnchorWindow(_ anchorWindow: NSWindow) {
+        clearAnchorObservers()
+
+        let center = NotificationCenter.default
+        let willClose = center.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: anchorWindow,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closeImmediately()
+            }
+        }
+
+        let didResignApp = center.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closeImmediately()
+            }
+        }
+
+        anchorObservers = [willClose, didResignApp]
+    }
+
+    private func clearAnchorObservers() {
+        for observer in anchorObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        anchorObservers.removeAll()
+    }
+
+    private func detachFromAnchor() {
+        clearAnchorObservers()
+        if let anchor = attachedAnchorWindow, let panel {
+            anchor.removeChildWindow(panel)
+        }
+        attachedAnchorWindow = nil
     }
 
     private func resolvedFrame(below anchorWindow: NSWindow?) -> NSRect {
         guard let anchorFrame = anchorWindow?.frame else {
             if let screenFrame = NSScreen.main?.visibleFrame {
-                let x = screenFrame.midX - windowWidth / 2
-                let y = screenFrame.midY - windowHeight / 2
-                return NSRect(x: x, y: y, width: windowWidth, height: windowHeight)
+                let x = screenFrame.midX - panelWidth / 2
+                let y = screenFrame.midY - panelMaxHeight / 2
+                return NSRect(x: x, y: y, width: panelWidth, height: panelMaxHeight)
             }
-            return NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight)
+            return NSRect(x: 0, y: 0, width: panelWidth, height: panelMaxHeight)
         }
 
         let screenFrame = (anchorWindow?.screen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
-        let rawX = anchorFrame.midX - windowWidth / 2
+        let rawX = anchorFrame.midX - panelWidth / 2
         let minX = screenFrame.minX + 8
-        let maxX = max(minX, screenFrame.maxX - windowWidth - 8)
+        let maxX = max(minX, screenFrame.maxX - panelWidth - 8)
         let clampedX = min(max(rawX, minX), maxX)
 
         let gap: CGFloat = 6
-        let rawY = anchorFrame.minY - gap - windowHeight
+        let rawY = anchorFrame.minY - gap - panelMaxHeight
         let clampedY = max(screenFrame.minY + 8, rawY)
 
-        return NSRect(x: clampedX, y: clampedY, width: windowWidth, height: windowHeight)
+        return NSRect(x: clampedX, y: clampedY, width: panelWidth, height: panelMaxHeight)
     }
 }
