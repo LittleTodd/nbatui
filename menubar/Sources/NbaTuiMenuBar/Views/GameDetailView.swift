@@ -11,8 +11,11 @@ struct GameDetailView: View {
     let game: Game
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var teamTabNamespace
     @State private var selectedTeamTab: TeamTab = .away
     @State private var isLivePulsing: Bool = false
+    @State private var statBarsRevealed: Bool = false
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
 
@@ -175,7 +178,9 @@ struct GameDetailView: View {
                 Text("\(score)")
                     .font(typography.score(size: 22, weight: .bold))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .foregroundStyle(isEmphasized ? .primary : .secondary)
+                    .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84), value: score)
             } else {
                 Text(isHome ? l10n.t("HOME", "主队") : l10n.t("AWAY", "客队"))
                     .font(.system(size: 9, weight: .semibold))
@@ -532,8 +537,9 @@ struct GameDetailView: View {
             GeometryReader { geo in
                 let gap: CGFloat = 4
                 let usable = max(0, geo.size.width - gap)
-                let leftWidth = usable * CGFloat(awayRatio)
-                let rightWidth = max(0, usable - leftWidth)
+                let progress: CGFloat = (reduceMotion || statBarsRevealed) ? 1.0 : 0.0
+                let leftWidth = usable * CGFloat(awayRatio) * progress
+                let rightWidth = max(0, usable - usable * CGFloat(awayRatio)) * progress
 
                 ZStack {
                     Capsule()
@@ -545,6 +551,8 @@ struct GameDetailView: View {
                             .fill(awayColor.opacity(awayBetter || awayValue == homeValue ? 0.92 : 0.35))
                             .frame(width: leftWidth, height: 4)
 
+                        Spacer(minLength: 0)
+
                         Capsule()
                             .fill(homeColor.opacity(homeBetter || awayValue == homeValue ? 0.92 : 0.35))
                             .frame(width: rightWidth, height: 4)
@@ -552,6 +560,13 @@ struct GameDetailView: View {
                 }
             }
             .frame(height: 4)
+            .onAppear {
+                if !statBarsRevealed {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.42)) {
+                        statBarsRevealed = true
+                    }
+                }
+            }
         }
     }
 
@@ -698,8 +713,12 @@ struct GameDetailView: View {
     private func teamTabButton(team: BoxScoreTeam, tab: TeamTab) -> some View {
         let isSelected = selectedTeamTab == tab
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) {
+            if reduceMotion {
                 selectedTeamTab = tab
+            } else {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    selectedTeamTab = tab
+                }
             }
         } label: {
             HStack(spacing: 5) {
@@ -711,10 +730,13 @@ struct GameDetailView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92)) : Color.clear)
-            )
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.92))
+                        .matchedGeometryEffect(id: "detailTeamTab", in: teamTabNamespace)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

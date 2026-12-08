@@ -20,10 +20,13 @@ struct StandingsView: View {
     var onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var conferenceTabNamespace
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
     @State private var selectedTab: ConferenceTab = .east
     @State private var isLoading: Bool = false
+    @State private var refreshSpinAngle: Double = 0
     @State private var didPickInitialTab: Bool = false
 
     private var entriesForSelectedConference: [StandingEntry] {
@@ -131,19 +134,19 @@ struct StandingsView: View {
             Spacer()
 
             Button {
-                Task { await refreshStandings(force: true) }
-            } label: {
-                Group {
-                    if isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 11, weight: .semibold))
+                if !reduceMotion {
+                    withAnimation(.easeInOut(duration: 0.55)) {
+                        refreshSpinAngle += 360
                     }
                 }
-                .frame(width: 26, height: 26)
-                .contentShape(.capsule)
+                Task { await refreshStandings(force: true) }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .semibold))
+                    .rotationEffect(.degrees(refreshSpinAngle))
+                    .opacity(isLoading ? 0.55 : 1.0)
+                    .frame(width: 26, height: 26)
+                    .contentShape(.capsule)
             }
             .buttonStyle(.plain)
             .background(
@@ -173,8 +176,12 @@ struct StandingsView: View {
             ForEach(ConferenceTab.allCases) { tab in
                 let isSelected = selectedTab == tab
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    if reduceMotion {
                         selectedTab = tab
+                    } else {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            selectedTab = tab
+                        }
                     }
                 } label: {
                     Text(tab.title(l10n))
@@ -182,14 +189,13 @@ struct StandingsView: View {
                         .foregroundStyle(isSelected ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(
-                                    isSelected
-                                        ? (colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85))
-                                        : Color.clear
-                                )
-                        )
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85))
+                                    .matchedGeometryEffect(id: "standingsConfTab", in: conferenceTabNamespace)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -297,11 +303,13 @@ struct StandingsView: View {
             Text("\(entry.wins)")
                 .font(typography.score(size: 11.5, weight: .semibold))
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .frame(width: 24, alignment: .trailing)
 
             Text("\(entry.losses)")
                 .font(typography.score(size: 11.5, weight: .medium))
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .foregroundStyle(.secondary)
                 .frame(width: 24, alignment: .trailing)
 

@@ -14,8 +14,12 @@ struct GameRowView: View {
     private var typography: AppTypography { AppTypography(theme: fontTheme, language: language) }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered: Bool = false
     @State private var isLivePulsing: Bool = false
+    @State private var isTapped: Bool = false
+    @State private var awayScoreFlashing: Bool = false
+    @State private var homeScoreFlashing: Bool = false
 
     private var awayWon: Bool {
         game.isFinal && game.awayTeam.score > game.homeTeam.score
@@ -226,14 +230,58 @@ struct GameRowView: View {
                     .strokeBorder(borderColor, lineWidth: borderWidth)
             }
         }
+        .scaleEffect(isTapped ? 0.985 : 1.0)
         .contentShape(cardShape)
         .onHover { hovering in
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            if reduceMotion {
                 isHovered = hovering
+            } else {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    isHovered = hovering
+                }
             }
         }
         .onTapGesture {
+            if !reduceMotion {
+                withAnimation(.spring(response: 0.16, dampingFraction: 0.7)) {
+                    isTapped = true
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(90))
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) {
+                        isTapped = false
+                    }
+                }
+            }
             onSelect?()
+        }
+        .onChange(of: game.awayTeam.score) { oldValue, newValue in
+            guard game.isLive, newValue > oldValue, !reduceMotion else { return }
+            triggerScoreFlash(isHome: false)
+        }
+        .onChange(of: game.homeTeam.score) { oldValue, newValue in
+            guard game.isLive, newValue > oldValue, !reduceMotion else { return }
+            triggerScoreFlash(isHome: true)
+        }
+    }
+
+    private func triggerScoreFlash(isHome: Bool) {
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.72)) {
+            if isHome {
+                homeScoreFlashing = true
+            } else {
+                awayScoreFlashing = true
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(480))
+            withAnimation(.easeOut(duration: 0.28)) {
+                if isHome {
+                    homeScoreFlashing = false
+                } else {
+                    awayScoreFlashing = false
+                }
+            }
         }
     }
 
@@ -279,11 +327,15 @@ struct GameRowView: View {
             Spacer(minLength: 4)
 
             if let score {
+                let isFlashing = isHome ? homeScoreFlashing : awayScoreFlashing
                 Text("\(score)")
                     .font(typography.score(size: 13.5, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(isEmphasized ? .primary : .secondary)
+                    .contentTransition(.numericText())
+                    .foregroundStyle(isFlashing ? Color.orange : (isEmphasized ? Color.primary : Color.secondary))
+                    .scaleEffect(isFlashing ? 1.12 : 1.0)
                     .frame(minWidth: 26, alignment: .trailing)
+                    .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: score)
             }
         }
     }

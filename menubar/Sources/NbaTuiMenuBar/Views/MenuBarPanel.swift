@@ -4,12 +4,21 @@ import SwiftUI
 struct MenuBarPanel: View {
     @Bindable var model: MenubarModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var measuredGamesHeight: CGFloat = 0
     @State private var hostWindow: NSWindow?
+    @State private var dateSlideForward: Bool = true
+    @State private var refreshSpinAngle: Double = 0
 
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+
+    private var activeScreenKey: String {
+        if model.showingSettings { return "settings" }
+        if let id = model.selectedDetailGame?.gameId { return "detail:\(id)" }
+        return "games"
+    }
 
     private let gameGridColumns = [
         GridItem(.flexible(), spacing: 8),
@@ -20,13 +29,22 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             headerView
 
-            if model.showingSettings {
-                SettingsPanelView(model: model)
-            } else if let detailGame = model.selectedDetailGame {
-                GameDetailView(model: model, game: detailGame)
-            } else {
-                gamesContentView
+            Group {
+                if model.showingSettings {
+                    SettingsPanelView(model: model)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+                } else if let detailGame = model.selectedDetailGame {
+                    GameDetailView(model: model, game: detailGame)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .move(edge: .trailing).combined(with: .opacity),
+                            removal: .move(edge: .trailing).combined(with: .opacity)
+                        ))
+                } else {
+                    gamesContentView
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.985)))
+                }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: activeScreenKey)
 
             footerView
         }
@@ -139,11 +157,13 @@ struct MenuBarPanel: View {
                         helpText: l10n.t("Previous day (← or [)", "前一天 (← 或 [)"),
                         shortcut: .leftArrow
                     ) {
+                        dateSlideForward = false
                         model.previousDay()
                     }
 
                     Button {
                         if !model.isViewingToday {
+                            dateSlideForward = true
                             model.jumpToToday()
                         }
                     } label: {
@@ -151,6 +171,11 @@ struct MenuBarPanel: View {
                             Text(headerDateText)
                                 .font(typography.ui(size: 11.5, weight: .semibold))
                                 .lineLimit(1)
+                                .id(headerDateText)
+                                .transition(reduceMotion ? .opacity : .asymmetric(
+                                    insertion: .move(edge: dateSlideForward ? .trailing : .leading).combined(with: .opacity),
+                                    removal: .move(edge: dateSlideForward ? .leading : .trailing).combined(with: .opacity)
+                                ))
 
                             Text("·")
                                 .font(.caption)
@@ -186,6 +211,8 @@ struct MenuBarPanel: View {
                             }
                         }
                         .frame(width: 146, height: 28, alignment: .center)
+                        .clipped()
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: headerDateText)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -196,6 +223,7 @@ struct MenuBarPanel: View {
                         helpText: l10n.t("Next day (→ or ])", "后一天 (→ 或 ])"),
                         shortcut: .rightArrow
                     ) {
+                        dateSlideForward = true
                         model.nextDay()
                     }
                 }
@@ -225,20 +253,20 @@ struct MenuBarPanel: View {
                     HStack(spacing: 4) {
                         Button {
                             StandingsWindowController.shared.closeAnimated()
+                            if !reduceMotion {
+                                withAnimation(.easeInOut(duration: 0.55)) {
+                                    refreshSpinAngle += 360
+                                }
+                            }
                             Task {
                                 await model.refresh()
                             }
                         } label: {
-                            Group {
-                                if model.isRefreshing {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                        .font(.system(size: 11, weight: .semibold))
-                                }
-                            }
-                            .frame(width: 28, height: 28)
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11, weight: .semibold))
+                                .rotationEffect(.degrees(refreshSpinAngle))
+                                .opacity(model.isRefreshing ? 0.55 : 1.0)
+                                .frame(width: 28, height: 28)
                         }
                         .buttonStyle(GlassCapsuleButtonStyle())
                         .disabled(model.isRefreshing)
