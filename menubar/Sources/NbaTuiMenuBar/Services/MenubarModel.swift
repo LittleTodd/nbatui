@@ -25,6 +25,16 @@ final class MenubarModel {
         static let favoriteTeamTricode = "favoriteTeamTricode"
         static let repoPath = "nbatuiRepoPath"
         static let compactTickerEnabled = "compactTickerEnabled"
+        static let appLanguage = AppLanguage.defaultsKey
+    }
+
+    var appLanguage: AppLanguage {
+        didSet {
+            UserDefaults.standard.set(appLanguage.rawValue, forKey: DefaultsKey.appLanguage)
+            if oldValue != appLanguage {
+                headerDateText = GameTimeFormatter.headerDateLabel(for: selectedDate, locale: appLanguage.locale)
+            }
+        }
     }
 
     var favoriteTeamTricode: String {
@@ -107,11 +117,14 @@ final class MenubarModel {
         self.dataClient = dataClient
         self.backendSupervisor = backendSupervisor ?? BackendSupervisor(dataClient: dataClient)
 
+        let initialLanguage = AppLanguage.storedOrSystem
+        self.appLanguage = initialLanguage
+
         let today = Calendar.current.startOfDay(for: Date())
         let todayStr = GameTimeFormatter.localDateString(for: today)
         self.selectedDate = today
         self.selectedDateString = todayStr
-        self.headerDateText = GameTimeFormatter.headerDateLabel(for: today)
+        self.headerDateText = GameTimeFormatter.headerDateLabel(for: today, locale: initialLanguage.locale)
         self.todayDateString = todayStr
 
         let defaults = UserDefaults.standard
@@ -401,7 +414,7 @@ final class MenubarModel {
 
         let normalized = Calendar.current.startOfDay(for: targetDate)
         let targetString = GameTimeFormatter.localDateString(for: normalized)
-        let nextHeaderLabel = GameTimeFormatter.headerDateLabel(for: normalized)
+        let nextHeaderLabel = GameTimeFormatter.headerDateLabel(for: normalized, locale: appLanguage.locale)
 
         if selectedDate != normalized {
             selectedDate = normalized
@@ -559,7 +572,7 @@ final class MenubarModel {
             let normalizedToday = Calendar.current.startOfDay(for: now)
             selectedDate = normalizedToday
             selectedDateString = currentToday
-            headerDateText = GameTimeFormatter.headerDateLabel(for: normalizedToday)
+            headerDateText = GameTimeFormatter.headerDateLabel(for: normalizedToday, locale: appLanguage.locale)
             browsedGames = []
             rebuildDisplayedSections()
         }
@@ -915,7 +928,7 @@ final class MenubarModel {
         let orderedGames = liveGames + scheduledGames + finalGames
         guard !orderedGames.isEmpty else { return }
 
-        let dateLabel = GameTimeFormatter.headerDateLabel(for: selectedDate)
+        let dateLabel = GameTimeFormatter.headerDateLabel(for: selectedDate, locale: appLanguage.locale)
         var lines = ["NBA · \(dateLabel)"]
 
         for game in orderedGames {

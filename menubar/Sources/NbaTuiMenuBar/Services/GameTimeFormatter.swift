@@ -154,8 +154,8 @@ private final class GameTimeFormatterCache: @unchecked Sendable {
         return localDateFormatter.string(from: date)
     }
 
-    func headerDateLabel(for date: Date) -> String {
-        let dayKey = "\(localDateString(for: date))|\(Locale.current.identifier)"
+    func headerDateLabel(for date: Date, locale: Locale = .current) -> String {
+        let dayKey = "\(localDateString(for: date))|\(locale.identifier)"
         lock.lock()
         if let cached = headerDateCache[dayKey] {
             lock.unlock()
@@ -163,7 +163,12 @@ private final class GameTimeFormatterCache: @unchecked Sendable {
         }
         lock.unlock()
 
-        let formatted = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let formatted = date.formatted(
+            Date.FormatStyle(locale: locale)
+                .weekday(.abbreviated)
+                .month(.abbreviated)
+                .day()
+        )
 
         lock.lock()
         if headerDateCache.count >= 128 {
@@ -242,8 +247,8 @@ enum GameTimeFormatter {
         return calendar.date(byAdding: .day, value: days, to: start) ?? start
     }
 
-    static func headerDateLabel(for date: Date) -> String {
-        GameTimeFormatterCache.shared.headerDateLabel(for: date)
+    static func headerDateLabel(for date: Date, locale: Locale = .current) -> String {
+        GameTimeFormatterCache.shared.headerDateLabel(for: date, locale: locale)
     }
 
     // MARK: - Clock & Tip-Off Countdown Helpers (P2-3, P2-4)

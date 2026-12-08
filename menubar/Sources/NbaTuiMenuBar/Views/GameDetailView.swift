@@ -13,6 +13,7 @@ struct GameDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTeamTab: TeamTab = .away
     @State private var isLivePulsing: Bool = false
+    private var l10n: L10n { L10n(model.appLanguage) }
 
     private var awayWon: Bool {
         displayGame.isFinal && awayScore > homeScore
@@ -175,7 +176,7 @@ struct GameDetailView: View {
                     .monospacedDigit()
                     .foregroundStyle(isEmphasized ? .primary : .secondary)
             } else {
-                Text(isHome ? "HOME" : "AWAY")
+                Text(isHome ? l10n.t("HOME", "主队") : l10n.t("AWAY", "客队"))
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
@@ -242,12 +243,12 @@ struct GameDetailView: View {
         let homeStanding = model.standingsByTeamId[game.homeTeam.teamId]
 
         if model.isLoadingDetail && awayStanding == nil && homeStanding == nil {
-            loadingCard("Loading matchup preview…")
+            loadingCard(l10n.t("Loading matchup preview…", "正在加载对阵前瞻…"))
         } else if let error = model.detailError, awayStanding == nil && homeStanding == nil {
             errorCard(message: error)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Matchup Preview")
+                Text(l10n.t("Matchup Preview", "对阵前瞻"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
@@ -279,7 +280,7 @@ struct GameDetailView: View {
                                 .foregroundStyle(.secondary)
                         }
                     } else {
-                        Text("Record unavailable")
+                        Text(l10n.t("Record unavailable", "暂无战绩"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -288,14 +289,14 @@ struct GameDetailView: View {
                 if let standing {
                     HStack(spacing: 8) {
                         if !standing.l10.isEmpty {
-                            Text("L10 \(standing.l10)")
+                            Text("\(l10n.t("L10", "近10")) \(standing.l10)")
                                 .font(.caption2)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                         }
                         if !standing.currentStreak.isEmpty {
                             let isWinStreak = standing.currentStreak.uppercased().hasPrefix("W")
-                            Text("Streak \(standing.currentStreak)")
+                            Text("\(l10n.t("Streak", "连势")) \(standing.currentStreak)")
                                 .font(.caption2.weight(.medium))
                                 .monospacedDigit()
                                 .foregroundStyle(isWinStreak ? .green : .red)
@@ -313,7 +314,7 @@ struct GameDetailView: View {
     @ViewBuilder
     private func boxScoreBody(barColors: (away: Color, home: Color)) -> some View {
         if model.isLoadingDetail && model.detailBoxScore == nil {
-            loadingCard("Loading box score…")
+            loadingCard(l10n.t("Loading box score…", "正在加载技术统计…"))
         } else if let error = model.detailError, model.detailBoxScore == nil {
             errorCard(message: error)
         } else if let box = model.detailBoxScore {
@@ -332,12 +333,12 @@ struct GameDetailView: View {
         let periodIndices = Array(1...maxPeriod)
 
         return VStack(alignment: .leading, spacing: 6) {
-            Text("Scoring by Quarter")
+            Text(l10n.t("Scoring by Quarter", "单节比分"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 4) {
-                Text("TEAM")
+                Text(l10n.t("TEAM", "球队"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 56, alignment: .leading)
@@ -350,7 +351,7 @@ struct GameDetailView: View {
                         .frame(maxWidth: .infinity)
                 }
 
-                Text("T")
+                Text(l10n.t("T", "总分"))
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.secondary)
                     .frame(width: 30, alignment: .trailing)
@@ -425,7 +426,7 @@ struct GameDetailView: View {
                         .font(.caption2.weight(.bold))
                 }
                 Spacer()
-                Text("Team Stats")
+                Text(l10n.t("Team Stats", "球队数据"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -437,7 +438,7 @@ struct GameDetailView: View {
             }
 
             statRow(
-                label: "FG%",
+                label: l10n.t("FG%", "投篮%"),
                 awayText: formatPercentage(awayStats?.fieldGoalsPercentage),
                 homeText: formatPercentage(homeStats?.fieldGoalsPercentage),
                 awayValue: awayStats?.fieldGoalsPercentage ?? 0,
@@ -448,7 +449,7 @@ struct GameDetailView: View {
             )
 
             statRow(
-                label: "3P%",
+                label: l10n.t("3P%", "三分%"),
                 awayText: formatPercentage(awayStats?.threePointersPercentage),
                 homeText: formatPercentage(homeStats?.threePointersPercentage),
                 awayValue: awayStats?.threePointersPercentage ?? 0,
@@ -459,7 +460,7 @@ struct GameDetailView: View {
             )
 
             statRow(
-                label: "REB",
+                label: l10n.t("REB", "篮板"),
                 awayText: awayStats?.reboundsTotal.map(String.init) ?? "–",
                 homeText: homeStats?.reboundsTotal.map(String.init) ?? "–",
                 awayValue: Double(awayStats?.reboundsTotal ?? 0),
@@ -470,7 +471,7 @@ struct GameDetailView: View {
             )
 
             statRow(
-                label: "TO",
+                label: l10n.t("TO", "失误"),
                 awayText: awayStats?.turnovers.map(String.init) ?? "–",
                 homeText: homeStats?.turnovers.map(String.init) ?? "–",
                 awayValue: Double(awayStats?.turnovers ?? 0),
@@ -579,34 +580,34 @@ struct GameDetailView: View {
             )
 
             HStack(spacing: 4) {
-                Text("PLAYER")
+                Text(l10n.t("PLAYER", "球员"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Text("MIN")
+                Text(l10n.t("MIN", "时间"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 26, alignment: .trailing)
 
-                Text("PTS")
+                Text(l10n.t("PTS", "得分"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 26, alignment: .trailing)
 
-                Text("REB")
+                Text(l10n.t("REB", "篮板"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 26, alignment: .trailing)
 
-                Text("AST")
+                Text(l10n.t("AST", "助攻"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 26, alignment: .trailing)
             }
 
             if starters.isEmpty && bench.isEmpty {
-                Text("No player stats available yet.")
+                Text(l10n.t("No player stats available yet.", "暂无球员技术统计。"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
@@ -614,7 +615,7 @@ struct GameDetailView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     if !starters.isEmpty {
                         if !bench.isEmpty {
-                            playerGroupHeader("STARTERS")
+                            playerGroupHeader(l10n.t("STARTERS", "首发"))
                         }
                         ForEach(starters) { player in
                             playerStatRow(player: player, isLive: isLive, isStarter: true)
@@ -625,7 +626,7 @@ struct GameDetailView: View {
                         Divider()
                             .opacity(colorScheme == .dark ? 0.45 : 0.7)
                             .padding(.vertical, 3)
-                        playerGroupHeader("BENCH")
+                        playerGroupHeader(l10n.t("BENCH", "替补"))
                     }
 
                     ForEach(bench) { player in
@@ -736,19 +737,19 @@ struct GameDetailView: View {
 
     private func errorCard(message: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Unable to load game details")
+            Text(l10n.t("Unable to load game details", "无法加载比赛详情"))
                 .font(.subheadline.weight(.semibold))
             Text(message)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
-                Button("Retry") {
+                Button(l10n.t("Retry", "重试")) {
                     model.retryDetailLoad()
                 }
                 .controlSize(.small)
 
-                Button("Back") {
+                Button(l10n.t("Back", "返回")) {
                     model.closeGameDetail()
                 }
                 .controlSize(.small)

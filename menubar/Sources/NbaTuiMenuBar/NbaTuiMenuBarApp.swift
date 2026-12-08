@@ -58,10 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showStatusItemContextMenu(in statusBarWindow: NSWindow) {
+        let l10n = L10n(AppLanguage.storedOrSystem)
         let menu = NSMenu()
 
         let versionItem = NSMenuItem(
-            title: "版本 \(appVersionDisplay)",
+            title: l10n.versionMenuItem(appVersionDisplay),
             action: #selector(showVersionInfo),
             keyEquivalent: ""
         )
@@ -71,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "退出 NBA Bar",
+            title: l10n.t("Quit NBA Bar", "退出 NBA Bar"),
             action: #selector(quitApplication),
             keyEquivalent: "q"
         )
@@ -84,16 +85,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showVersionInfo() {
+        let l10n = L10n(AppLanguage.storedOrSystem)
         let shortVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "Dev"
         let buildNumber = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
         let appName = (Bundle.main.infoDictionary?["CFBundleDisplayName"] as? String) ?? "NBA Bar"
 
         let alert = NSAlert()
         alert.messageText = appName
-        alert.informativeText = "当前版本：v\(shortVersion) (Build \(buildNumber))"
+        alert.informativeText = l10n.versionAlertBody(version: shortVersion, build: buildNumber)
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "好")
-        alert.addButton(withTitle: "复制版本号")
+        alert.addButton(withTitle: l10n.t("OK", "好"))
+        alert.addButton(withTitle: l10n.t("Copy Version", "复制版本号"))
 
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()

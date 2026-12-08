@@ -6,10 +6,10 @@ struct StandingsView: View {
         case west = "West"
 
         var id: String { rawValue }
-        var title: String {
+        func title(_ l10n: L10n) -> String {
             switch self {
-            case .east: return "Eastern"
-            case .west: return "Western"
+            case .east: return l10n.t("Eastern", "东部")
+            case .west: return l10n.t("Western", "西部")
             }
         }
     }
@@ -20,6 +20,7 @@ struct StandingsView: View {
     var onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    private var l10n: L10n { L10n(model.appLanguage) }
     @State private var selectedTab: ConferenceTab = .east
     @State private var isLoading: Bool = false
     @State private var didPickInitialTab: Bool = false
@@ -50,7 +51,7 @@ struct StandingsView: View {
                     VStack(spacing: 10) {
                         ProgressView()
                             .controlSize(.small)
-                        Text("Loading NBA standings…")
+                        Text(l10n.t("Loading NBA standings…", "正在加载 NBA 排名…"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -58,12 +59,12 @@ struct StandingsView: View {
                     .frame(height: 180)
                 } else if entriesForSelectedConference.isEmpty {
                     VStack(spacing: 10) {
-                        Text("Standings unavailable")
+                        Text(l10n.t("Standings unavailable", "暂无排名数据"))
                             .font(.subheadline.weight(.semibold))
-                        Text("Make sure the local nbatui data service is running.")
+                        Text(l10n.t("Make sure the local nbatui data service is running.", "请确认本地 nbatui 数据服务正在运行。"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Button("Retry") {
+                        Button(l10n.t("Retry", "重试")) {
                             Task { await refreshStandings(force: true) }
                         }
                         .controlSize(.small)
@@ -123,7 +124,7 @@ struct StandingsView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.orange)
 
-            Text("NBA Standings")
+            Text(l10n.t("NBA Standings", "NBA 联盟排名"))
                 .font(.system(.headline, design: .rounded, weight: .bold))
 
             Spacer()
@@ -149,7 +150,7 @@ struct StandingsView: View {
                     .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
             )
             .disabled(isLoading)
-            .help("Refresh standings")
+            .help(l10n.t("Refresh standings", "刷新排名"))
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -162,7 +163,7 @@ struct StandingsView: View {
                 Capsule()
                     .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
             )
-            .help("Close standings")
+            .help(l10n.t("Close standings", "关闭排名"))
         }
     }
 
@@ -175,7 +176,7 @@ struct StandingsView: View {
                         selectedTab = tab
                     }
                 } label: {
-                    Text(tab.title)
+                    Text(tab.title(l10n))
                         .font(.system(.caption, design: .rounded, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
@@ -207,19 +208,19 @@ struct StandingsView: View {
             HStack(spacing: 5) {
                 Text("#")
                     .frame(width: 18, alignment: .center)
-                Text("TEAM")
+                Text(l10n.t("TEAM", "球队"))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("W")
+                Text(l10n.t("W", "胜"))
                     .frame(width: 24, alignment: .trailing)
-                Text("L")
+                Text(l10n.t("L", "负"))
                     .frame(width: 24, alignment: .trailing)
-                Text("PCT")
+                Text(l10n.t("PCT", "胜率"))
                     .frame(width: 34, alignment: .trailing)
-                Text("GB")
+                Text(l10n.t("GB", "胜差"))
                     .frame(width: 28, alignment: .trailing)
-                Text("L10")
+                Text(l10n.t("L10", "近10"))
                     .frame(width: 32, alignment: .trailing)
-                Text("STRK")
+                Text(l10n.t("STRK", "连势"))
                     .frame(width: 32, alignment: .trailing)
             }
             .font(.system(size: 10, weight: .semibold))
@@ -235,9 +236,9 @@ struct StandingsView: View {
                     standingRow(entry: entry, leader: leader, index: index)
 
                     if entry.playoffRank == 6 {
-                        cutoffDivider(label: "Play-In Cutoff")
+                        cutoffDivider(label: l10n.t("Play-In Cutoff", "附加赛分界线"))
                     } else if entry.playoffRank == 10 {
-                        cutoffDivider(label: "Lottery Cutoff")
+                        cutoffDivider(label: l10n.t("Lottery Cutoff", "乐透区分界线"))
                     }
                 }
             }

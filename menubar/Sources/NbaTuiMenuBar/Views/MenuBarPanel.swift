@@ -8,6 +8,8 @@ struct MenuBarPanel: View {
     @State private var measuredGamesHeight: CGFloat = 0
     @State private var hostWindow: NSWindow?
 
+    private var l10n: L10n { L10n(model.appLanguage) }
+
     private let gameGridColumns = [
         GridItem(.flexible(), spacing: 8),
         GridItem(.flexible(), spacing: 8)
@@ -57,7 +59,7 @@ struct MenuBarPanel: View {
     private var headerView: some View {
         HStack(spacing: 6) {
             if model.showingSettings {
-                Text("Settings")
+                Text(l10n.t("Settings", "设置"))
                     .font(.system(.caption, design: .rounded, weight: .semibold))
                     .lineLimit(1)
                     .padding(.horizontal, 12)
@@ -71,14 +73,14 @@ struct MenuBarPanel: View {
                         Button {
                             model.showingSettings = false
                         } label: {
-                            Text("Done")
+                            Text(l10n.t("Done", "完成"))
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                         }
                         .buttonStyle(GlassCapsuleButtonStyle())
                         .keyboardShortcut(",", modifiers: .command)
-                        .help("Close Settings")
+                        .help(l10n.t("Close Settings", "关闭设置"))
 
                         moreMenuButton
                     }
@@ -90,7 +92,7 @@ struct MenuBarPanel: View {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 10, weight: .bold))
-                        Text("Back")
+                        Text(l10n.t("Back", "返回"))
                             .font(.caption.weight(.semibold))
                     }
                     .padding(.horizontal, 12)
@@ -99,7 +101,7 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(GlassCapsuleButtonStyle())
                 .keyboardShortcut(.escape, modifiers: [])
-                .help("Back to games")
+                .help(l10n.t("Back to games", "返回比赛列表"))
 
                 Spacer()
 
@@ -114,7 +116,7 @@ struct MenuBarPanel: View {
                                     Image(systemName: isPinned ? "pin.fill" : "pin")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(isPinned ? Color.accentColor : .primary)
-                                    Text(isPinned ? "Pinned" : "Pin")
+                                    Text(isPinned ? l10n.t("Pinned", "已置顶") : l10n.t("Pin", "置顶"))
                                         .font(.caption.weight(.medium))
                                 }
                                 .padding(.horizontal, 10)
@@ -122,7 +124,7 @@ struct MenuBarPanel: View {
                                 .frame(minHeight: 28)
                             }
                             .buttonStyle(GlassCapsuleButtonStyle())
-                            .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
+                            .help(isPinned ? l10n.t("Unpin from menu bar", "取消菜单栏置顶") : l10n.t("Pin to menu bar", "置顶到菜单栏"))
                         }
 
                         moreMenuButton
@@ -132,7 +134,7 @@ struct MenuBarPanel: View {
                 HStack(spacing: 0) {
                     DateStepperButton(
                         systemImage: "chevron.left",
-                        helpText: "Previous day (← or [)",
+                        helpText: l10n.t("Previous day (← or [)", "前一天 (← 或 [)"),
                         shortcut: .leftArrow
                     ) {
                         model.previousDay()
@@ -162,14 +164,14 @@ struct MenuBarPanel: View {
                                     Circle()
                                         .fill(Color.red)
                                         .frame(width: 5, height: 5)
-                                    Text("\(model.liveGameCount) Live")
+                                    Text(l10n.liveCount(model.liveGameCount))
                                         .font(.caption.weight(.medium))
                                         .monospacedDigit()
                                         .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
                                         .lineLimit(1)
                                 }
                             } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
-                                Text("Loading…")
+                                Text(l10n.t("Loading…", "加载中…"))
                                     .font(.caption)
                                     .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.78) : Color.secondary)
                                     .lineLimit(1)
@@ -185,11 +187,11 @@ struct MenuBarPanel: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(model.isViewingToday ? "Today's games" : "Click to jump to today (T)")
+                    .help(model.isViewingToday ? l10n.t("Today's games", "今日比赛") : l10n.t("Click to jump to today (T)", "点击回到今天 (T)"))
 
                     DateStepperButton(
                         systemImage: "chevron.right",
-                        helpText: "Next day (→ or ])",
+                        helpText: l10n.t("Next day (→ or ])", "后一天 (→ 或 ])"),
                         shortcut: .rightArrow
                     ) {
                         model.nextDay()
@@ -202,7 +204,7 @@ struct MenuBarPanel: View {
                     Button {
                         model.jumpToToday()
                     } label: {
-                        Text("Today")
+                        Text(l10n.t("Today", "今天"))
                             .font(.caption2.weight(.semibold))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
@@ -212,7 +214,7 @@ struct MenuBarPanel: View {
                     }
                     .buttonStyle(GlassCapsuleButtonStyle())
                     .transaction { $0.animation = nil }
-                    .help("Jump to today (T)")
+                    .help(l10n.t("Jump to today (T)", "回到今天 (T)"))
                 }
 
                 Spacer(minLength: 4)
@@ -238,7 +240,7 @@ struct MenuBarPanel: View {
                         .buttonStyle(GlassCapsuleButtonStyle())
                         .disabled(model.isRefreshing)
                         .keyboardShortcut("r", modifiers: .command)
-                        .help("Refresh games")
+                        .help(l10n.t("Refresh games", "刷新比赛"))
 
                         Button {
                             model.showingSettings = true
@@ -249,7 +251,7 @@ struct MenuBarPanel: View {
                         }
                         .buttonStyle(GlassCapsuleButtonStyle())
                         .keyboardShortcut(",", modifiers: .command)
-                        .help("Settings")
+                        .help(l10n.t("Settings", "设置"))
 
                         moreMenuButton
                     }
@@ -263,25 +265,25 @@ struct MenuBarPanel: View {
     private var moreMenuButton: some View {
         AppKitMenuButton(entries: [
             .item(AppKitMenuItem(
-                title: model.isViewingToday ? "Copy Today's Scores" : "Copy Scores",
+                title: model.isViewingToday ? l10n.t("Copy Today's Scores", "复制今日比分") : l10n.t("Copy Scores", "复制比分"),
                 isEnabled: { !model.games.isEmpty },
                 action: { model.copyTodayScores() }
             )),
             .item(AppKitMenuItem(
-                title: "Open Backend Log",
+                title: l10n.t("Open Backend Log", "打开后台日志"),
                 isEnabled: { model.backendLogExists },
                 action: { model.openBackendLog() }
             )),
             .separator,
             .item(AppKitMenuItem(
-                title: "Launch at Login",
+                title: l10n.t("Launch at Login", "开机自启动"),
                 isEnabled: { model.isRunningFromAppBundle },
                 isChecked: { model.isLaunchAtLoginEnabled },
                 action: { model.toggleLaunchAtLogin() }
             )),
             .separator,
             .item(AppKitMenuItem(
-                title: "Quit NbaTuiMenuBar",
+                title: l10n.t("Quit NBA Bar", "退出 NBA Bar"),
                 keyEquivalent: "q",
                 action: { model.quitApp() }
             ))
@@ -310,16 +312,15 @@ struct MenuBarPanel: View {
     }
 
     private var headerGameCountText: String {
-        let count = model.games.count
-        return count == 1 ? "1 Game" : "\(count) Games"
+        l10n.gameCount(model.games.count)
     }
 
     private var headerUnavailableText: String {
         switch model.backendState {
         case .idle, .starting:
-            return "Starting…"
+            return l10n.t("Starting…", "启动中…")
         case .running, .needsRepoPath, .invalidRepo, .missingVenv, .offline:
-            return "Offline"
+            return l10n.t("Offline", "离线")
         }
     }
 
@@ -347,15 +348,15 @@ struct MenuBarPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if !model.liveGames.isEmpty {
-                        gameSection(title: "Live", games: model.liveGames)
+                        gameSection(title: l10n.t("Live", "进行中"), games: model.liveGames)
                     }
 
                     if !model.scheduledGames.isEmpty {
-                        gameSection(title: "Scheduled", games: model.scheduledGames)
+                        gameSection(title: l10n.t("Scheduled", "未开始"), games: model.scheduledGames)
                     }
 
                     if !model.finalGames.isEmpty {
-                        gameSection(title: "Final", games: model.finalGames)
+                        gameSection(title: l10n.t("Final", "已结束"), games: model.finalGames)
                     }
                 }
                 .padding(.top, 2)
@@ -456,9 +457,9 @@ struct MenuBarPanel: View {
                 .controlSize(.small)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.isViewingToday ? "Loading today's games…" : "Loading games for \(headerDateText)…")
+                Text(model.isViewingToday ? l10n.t("Loading today's games…", "正在加载今日比赛…") : l10n.loadingGamesForDate(headerDateText))
                     .font(.subheadline.weight(.semibold))
-                Text("Fetching scoreboard from local service.")
+                Text(l10n.t("Fetching scoreboard from local service.", "正在从本地服务获取赛程比分。"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -485,7 +486,7 @@ struct MenuBarPanel: View {
 
             if !model.backendState.isRunning {
                 HStack(spacing: 8) {
-                    Button("Retry") {
+                    Button(l10n.t("Retry", "重试")) {
                         Task {
                             await model.refresh()
                             if !model.isViewingToday {
@@ -496,7 +497,7 @@ struct MenuBarPanel: View {
                     .controlSize(.small)
                     .disabled(model.isRefreshing)
 
-                    Button("Settings") {
+                    Button(l10n.t("Settings", "设置")) {
                         model.showingSettings = true
                     }
                     .controlSize(.small)
@@ -519,11 +520,11 @@ struct MenuBarPanel: View {
     private var emptyStateTitle: String {
         switch model.backendState {
         case .starting, .idle:
-            return "Starting data service…"
+            return l10n.t("Starting data service…", "正在启动数据服务…")
         case .running:
-            return model.isViewingToday ? "No games today" : "No games scheduled"
+            return model.isViewingToday ? l10n.t("No games today", "今日无比赛") : l10n.t("No games scheduled", "当日无比赛")
         case .needsRepoPath, .invalidRepo, .missingVenv, .offline:
-            return "Backend offline"
+            return l10n.t("Backend offline", "后台服务离线")
         }
     }
 
@@ -633,19 +634,19 @@ struct MenuBarPanel: View {
                     Button {
                         StandingsWindowController.shared.toggle(model: model, anchorWindow: hostWindow)
                     } label: {
-                        Label("Standings", systemImage: "trophy")
+                        Label(l10n.t("Standings", "排名"), systemImage: "trophy")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(GlassCapsuleButtonStyle())
                     .keyboardShortcut("s", modifiers: .command)
-                    .help("View Eastern & Western Conference Standings (⌘S)")
+                    .help(l10n.t("View Eastern & Western Conference Standings (⌘S)", "查看东西部联盟排名 (⌘S)"))
 
                     Button {
                         model.openNbaTui()
                     } label: {
-                        Label("Open nbatui", systemImage: "terminal")
+                        Label(l10n.t("Open nbatui", "打开 nbatui"), systemImage: "terminal")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
@@ -662,21 +663,21 @@ struct MenuBarPanel: View {
             let elapsed = max(0, Int(now.timeIntervalSince(lastUpdated)))
             let relative: String
             if elapsed < 45 {
-                relative = "Updated just now"
+                relative = l10n.updatedJustNow()
             } else if elapsed < 3600 {
-                relative = "Updated \(elapsed / 60)m ago"
+                relative = l10n.updatedMinutesAgo(elapsed / 60)
             } else {
-                relative = "Updated \(elapsed / 3600)h ago"
+                relative = l10n.updatedHoursAgo(elapsed / 3600)
             }
-            return model.backendState.isRunning ? relative : "\(relative) · Offline"
+            return model.backendState.isRunning ? relative : "\(relative) · \(l10n.t("Offline", "离线"))"
         }
         switch model.backendState {
         case .starting, .idle:
-            return "Connecting…"
+            return l10n.t("Connecting…", "连接中…")
         case .running:
-            return "Connected"
+            return l10n.t("Connected", "已连接")
         default:
-            return "Offline"
+            return l10n.t("Offline", "离线")
         }
     }
 }
