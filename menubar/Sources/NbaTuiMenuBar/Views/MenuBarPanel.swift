@@ -68,23 +68,17 @@ struct MenuBarPanel: View {
 
                 Spacer()
 
-                GlassEffectContainer(spacing: 4) {
-                    HStack(spacing: 4) {
-                        Button {
-                            model.showingSettings = false
-                        } label: {
-                            Text(l10n.t("Done", "完成"))
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(GlassCapsuleButtonStyle())
-                        .keyboardShortcut(",", modifiers: .command)
-                        .help(l10n.t("Close Settings", "关闭设置"))
-
-                        moreMenuButton
-                    }
+                Button {
+                    model.showingSettings = false
+                } label: {
+                    Text(l10n.t("Done", "完成"))
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
                 }
+                .buttonStyle(GlassCapsuleButtonStyle())
+                .keyboardShortcut(",", modifiers: .command)
+                .help(l10n.t("Close Settings", "关闭设置"))
             } else if let detailGame = model.selectedDetailGame {
                 Button {
                     model.closeGameDetail()
@@ -105,30 +99,24 @@ struct MenuBarPanel: View {
 
                 Spacer()
 
-                GlassEffectContainer(spacing: 4) {
-                    HStack(spacing: 4) {
-                        if model.canPin(detailGame) {
-                            let isPinned = model.isGamePinned(detailGame)
-                            Button {
-                                model.togglePin(for: detailGame)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: isPinned ? "pin.fill" : "pin")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(isPinned ? Color.accentColor : .primary)
-                                    Text(isPinned ? l10n.t("Pinned", "已置顶") : l10n.t("Pin", "置顶"))
-                                        .font(.caption.weight(.medium))
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .frame(minHeight: 28)
-                            }
-                            .buttonStyle(GlassCapsuleButtonStyle())
-                            .help(isPinned ? l10n.t("Unpin from menu bar", "取消菜单栏置顶") : l10n.t("Pin to menu bar", "置顶到菜单栏"))
+                if model.canPin(detailGame) {
+                    let isPinned = model.isGamePinned(detailGame)
+                    Button {
+                        model.togglePin(for: detailGame)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isPinned ? "pin.fill" : "pin")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(isPinned ? Color.accentColor : .primary)
+                            Text(isPinned ? l10n.t("Pinned", "已置顶") : l10n.t("Pin", "置顶"))
+                                .font(.caption.weight(.medium))
                         }
-
-                        moreMenuButton
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(minHeight: 28)
                     }
+                    .buttonStyle(GlassCapsuleButtonStyle())
+                    .help(isPinned ? l10n.t("Unpin from menu bar", "取消菜单栏置顶") : l10n.t("Pin to menu bar", "置顶到菜单栏"))
                 }
             } else {
                 HStack(spacing: 0) {
@@ -252,45 +240,12 @@ struct MenuBarPanel: View {
                         .buttonStyle(GlassCapsuleButtonStyle())
                         .keyboardShortcut(",", modifiers: .command)
                         .help(l10n.t("Settings", "设置"))
-
-                        moreMenuButton
                     }
                 }
             }
         }
         .animation(nil, value: model.isViewingToday)
         .animation(nil, value: model.selectedDateString)
-    }
-
-    private var moreMenuButton: some View {
-        AppKitMenuButton(entries: [
-            .item(AppKitMenuItem(
-                title: model.isViewingToday ? l10n.t("Copy Today's Scores", "复制今日比分") : l10n.t("Copy Scores", "复制比分"),
-                isEnabled: { !model.games.isEmpty },
-                action: { model.copyTodayScores() }
-            )),
-            .item(AppKitMenuItem(
-                title: l10n.t("Open Backend Log", "打开后台日志"),
-                isEnabled: { model.backendLogExists },
-                action: { model.openBackendLog() }
-            )),
-            .separator,
-            .item(AppKitMenuItem(
-                title: l10n.t("Launch at Login", "开机自启动"),
-                isEnabled: { model.isRunningFromAppBundle },
-                isChecked: { model.isLaunchAtLoginEnabled },
-                action: { model.toggleLaunchAtLogin() }
-            )),
-            .separator,
-            .item(AppKitMenuItem(
-                title: l10n.t("Quit NBA Bar", "退出 NBA Bar"),
-                keyEquivalent: "q",
-                action: { model.quitApp() }
-            ))
-        ])
-        .frame(width: 28, height: 28)
-        .contentShape(.capsule)
-        .glassEffect(.regular, in: .capsule)
     }
 
     private var multiDayKeyboardShortcuts: some View {
