@@ -62,7 +62,7 @@ struct GameDetailView: View {
     private var cardSurfaceColor: Color {
         colorScheme == .dark
             ? Color.black.opacity(0.36)
-            : Color.white.opacity(0.80)
+            : Color.white.opacity(0.28)
     }
 
     private func shortTeamName(name: String, city: String, tricode: String) -> String {
@@ -762,22 +762,47 @@ struct GameDetailView: View {
 
     private func cardBackground(isLive: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return shape
-            .fill(cardSurfaceColor)
-            .overlay {
-                if isLive {
-                    shape.fill(Color.red.opacity(colorScheme == .dark ? 0.08 : 0.05))
-                }
+        return ZStack {
+            if colorScheme == .light {
+                shape.fill(.ultraThinMaterial)
             }
+            shape.fill(cardSurfaceColor)
+            if colorScheme == .light {
+                shape.fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.24), Color.white.opacity(0.02)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+            if isLive {
+                shape.fill(Color.red.opacity(colorScheme == .dark ? 0.08 : 0.06))
+            }
+        }
+        .clipShape(shape)
     }
 
     private func cardBorder(isLive: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(
-                isLive
-                    ? Color.red.opacity(colorScheme == .dark ? 0.35 : 0.25)
-                    : (colorScheme == .dark ? Color.white.opacity(0.12) : Color.primary.opacity(0.08)),
-                lineWidth: 1
-            )
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Group {
+            if colorScheme == .light && !isLive {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.65), Color.primary.opacity(0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+            } else {
+                shape.strokeBorder(
+                    isLive
+                        ? Color.red.opacity(colorScheme == .dark ? 0.35 : 0.25)
+                        : Color.white.opacity(0.12),
+                    lineWidth: 1
+                )
+            }
+        }
     }
 }

@@ -25,6 +25,12 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/NbaTuiMenuBar"
 chmod +x "$MACOS_DIR/NbaTuiMenuBar"
 cp "$ROOT_DIR/AppBundle/Info.plist" "$CONTENTS_DIR/Info.plist"
+
+RAW_VERSION="${GITHUB_REF_NAME:-$(git describe --tags --abbrev=0 2>/dev/null || echo '1.0.0')}"
+APP_VERSION="${RAW_VERSION#v}"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$CONTENTS_DIR/Info.plist"
+BUILD_NUM="$(git rev-list --count HEAD 2>/dev/null || echo '1')"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUM" "$CONTENTS_DIR/Info.plist"
 if [[ -f "$ROOT_DIR/AppBundle/AppIcon.icns" ]]; then
     cp "$ROOT_DIR/AppBundle/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi

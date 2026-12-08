@@ -620,16 +620,30 @@ struct MenuBarPanel: View {
 
                 Spacer()
 
-                Button {
-                    model.openNbaTui()
-                } label: {
-                    Label("Open nbatui", systemImage: "terminal")
-                        .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
+                HStack(spacing: 6) {
+                    Button {
+                        StandingsWindowController.shared.show(model: model)
+                    } label: {
+                        Label("Standings", systemImage: "trophy")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(GlassCapsuleButtonStyle())
+                    .keyboardShortcut("s", modifiers: .command)
+                    .help("View Eastern & Western Conference Standings")
+
+                    Button {
+                        model.openNbaTui()
+                    } label: {
+                        Label("Open nbatui", systemImage: "terminal")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(GlassCapsuleButtonStyle())
+                    .keyboardShortcut("o", modifiers: .command)
                 }
-                .buttonStyle(GlassCapsuleButtonStyle())
-                .keyboardShortcut("o", modifiers: .command)
             }
         }
     }

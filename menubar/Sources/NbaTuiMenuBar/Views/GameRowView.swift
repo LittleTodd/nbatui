@@ -53,7 +53,19 @@ struct GameRowView: View {
         if colorScheme == .dark {
             return Color.black.opacity(isHovered ? 0.44 : 0.34)
         }
-        return Color.white.opacity(isHovered ? 0.90 : 0.78)
+        return Color.white.opacity(isHovered ? 0.36 : 0.24)
+    }
+
+    private var lightGlassRimGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                Color.white.opacity(isHovered ? 0.80 : 0.62),
+                Color.white.opacity(isHovered ? 0.28 : 0.16),
+                Color.primary.opacity(isHovered ? 0.16 : 0.10)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 
     private var homeAmbientColor: Color {
@@ -111,14 +123,33 @@ struct GameRowView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, isCompact ? 6 : 8)
         .background(
-            cardShape
-                .fill(cardSurfaceColor)
+            ZStack {
+                if colorScheme == .light {
+                    cardShape
+                        .fill(.ultraThinMaterial)
+                }
+                cardShape
+                    .fill(cardSurfaceColor)
+                if colorScheme == .light {
+                    cardShape
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(isHovered ? 0.34 : 0.24),
+                                    Color.white.opacity(0.02)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                }
+            }
                 .overlay {
                     LinearGradient(
                         stops: [
                             .init(color: .clear, location: 0.0),
                             .init(color: .clear, location: 0.22),
-                            .init(color: homeAmbientColor.opacity(colorScheme == .dark ? 0.16 : 0.08), location: 1.0)
+                            .init(color: homeAmbientColor.opacity(colorScheme == .dark ? 0.16 : 0.10), location: 1.0)
                         ],
                         startPoint: .leading,
                         endPoint: .trailing
@@ -133,7 +164,7 @@ struct GameRowView: View {
                             .aspectRatio(contentMode: .fit)
                             .frame(width: logoSize, height: logoSize)
                             .rotationEffect(.degrees(-14))
-                            .opacity(colorScheme == .dark ? 0.14 : 0.095)
+                            .opacity(colorScheme == .dark ? 0.14 : 0.11)
                             .offset(x: 16, y: 4)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .mask(
@@ -154,15 +185,20 @@ struct GameRowView: View {
                 .overlay {
                     if game.isLive {
                         cardShape
-                            .fill(Color.red.opacity(colorScheme == .dark ? 0.08 : 0.05))
+                            .fill(Color.red.opacity(colorScheme == .dark ? 0.08 : 0.06))
                     }
                 }
                 .clipShape(cardShape)
         )
-        .overlay(
-            cardShape
-                .strokeBorder(borderColor, lineWidth: borderWidth)
-        )
+        .overlay {
+            if colorScheme == .light && !isPinned && !game.isLive {
+                cardShape
+                    .strokeBorder(lightGlassRimGradient, lineWidth: 1)
+            } else {
+                cardShape
+                    .strokeBorder(borderColor, lineWidth: borderWidth)
+            }
+        }
         .contentShape(cardShape)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {

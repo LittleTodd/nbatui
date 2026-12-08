@@ -107,6 +107,10 @@ enum NBATeams {
         return all.first { $0.tricode.caseInsensitiveCompare(trimmed) == .orderedSame }
     }
 
+    static func team(forId id: Int) -> NBATeam? {
+        all.first { $0.id == id }
+    }
+
     static func resolvedBarColors(
         awayTricode: String,
         homeTricode: String,
