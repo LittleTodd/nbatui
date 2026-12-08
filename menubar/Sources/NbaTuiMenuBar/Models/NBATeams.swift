@@ -97,7 +97,7 @@ enum NBATeams {
         NBATeam(id: 1610612758, tricode: "SAC", city: "Sacramento", name: "Kings", primaryHex: "#5A2D81", secondaryHex: "#D4DCE3"),
         NBATeam(id: 1610612759, tricode: "SAS", city: "San Antonio", name: "Spurs", primaryHex: "#C4CED4", secondaryHex: "#EFEFEF"),
         NBATeam(id: 1610612761, tricode: "TOR", city: "Toronto", name: "Raptors", primaryHex: "#CE1141", secondaryHex: "#FFFFFF"),
-        NBATeam(id: 1610612762, tricode: "UTA", city: "Utah", name: "Jazz", primaryHex: "#002B5C", secondaryHex: "#F9A01B"),
+        NBATeam(id: 1610612762, tricode: "UTA", city: "Utah", name: "Jazz", primaryHex: "#753BBD", secondaryHex: "#A478E0"),
         NBATeam(id: 1610612764, tricode: "WAS", city: "Washington", name: "Wizards", primaryHex: "#002B5C", secondaryHex: "#FF6B6B")
     ]
 

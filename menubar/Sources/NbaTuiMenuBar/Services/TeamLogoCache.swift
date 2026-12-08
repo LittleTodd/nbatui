@@ -9,6 +9,7 @@ enum TeamLogoCache {
         return cache
     }()
 
+    private static var luminanceCache: [String: Double] = [:]
     private static var hasStartedPrewarm = false
 
     private static let resourceBundle: Bundle? = {
@@ -45,9 +46,24 @@ enum TeamLogoCache {
             return nil
         }
 
-        let rasterized = rasterize(rawImage, maxPointDimension: 128, scale: 2.0) ?? rawImage
-        cache.setObject(rasterized, forKey: key as NSString)
-        return rasterized
+        if let result = rasterize(rawImage, maxPointDimension: 128, scale: 2.0) {
+            cache.setObject(result.image, forKey: key as NSString)
+            luminanceCache[key] = result.averageLuminance
+            return result.image
+        }
+
+        cache.setObject(rawImage, forKey: key as NSString)
+        return rawImage
+    }
+
+    static func averageLuminance(forTricode tricode: String) -> Double {
+        let key = tricode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !key.isEmpty else { return 0.5 }
+        if let cached = luminanceCache[key] {
+            return cached
+        }
+        _ = image(forTricode: key)
+        return luminanceCache[key] ?? 0.5
     }
 
     static func prewarmAllLogos() {
@@ -65,7 +81,11 @@ enum TeamLogoCache {
         }
     }
 
-    private static func rasterize(_ source: NSImage, maxPointDimension: CGFloat, scale: CGFloat) -> NSImage? {
+    private static func rasterize(
+        _ source: NSImage,
+        maxPointDimension: CGFloat,
+        scale: CGFloat
+    ) -> (image: NSImage, averageLuminance: Double)? {
         let srcSize = source.size
         guard srcSize.width > 0, srcSize.height > 0 else {
             return nil
@@ -118,9 +138,44 @@ enum TeamLogoCache {
             fraction: 1.0
         )
 
+        let avgLum = computeAverageLuminance(for: rep)
         let bitmapImage = NSImage(size: pointSize)
         bitmapImage.addRepresentation(rep)
-        return bitmapImage
+        return (bitmapImage, avgLum)
+    }
+
+    private static func computeAverageLuminance(for rep: NSBitmapImageRep) -> Double {
+        guard let data = rep.bitmapData else { return 0.5 }
+        let width = rep.pixelsWide
+        let height = rep.pixelsHigh
+        let bytesPerRow = rep.bytesPerRow
+        let samplesPerPixel = rep.samplesPerPixel
+        guard samplesPerPixel >= 4 else { return 0.5 }
+
+        // Sample every 4th pixel for fast, accurate luminance estimation
+        let step = 4
+        var weightedLuminance = 0.0
+        var totalWeight = 0.0
+
+        for y in stride(from: 0, to: height, by: step) {
+            let rowPtr = data.advanced(by: y * bytesPerRow)
+            for x in stride(from: 0, to: width, by: step) {
+                let offset = x * samplesPerPixel
+                let a = Double(rowPtr[offset + 3]) / 255.0
+                if a < 0.15 { continue }
+
+                // Un-premultiply RGB if premultiplied alpha
+                let r = min(1.0, (Double(rowPtr[offset]) / 255.0) / a)
+                let g = min(1.0, (Double(rowPtr[offset + 1]) / 255.0) / a)
+                let b = min(1.0, (Double(rowPtr[offset + 2]) / 255.0) / a)
+                let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                weightedLuminance += lum * a
+                totalWeight += a
+            }
+        }
+
+        guard totalWeight > 0 else { return 0.5 }
+        return weightedLuminance / totalWeight
     }
 }
 
@@ -128,11 +183,19 @@ struct TeamLogoView: View {
     let tricode: String
     var size: CGFloat = 18
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         if let image = TeamLogoCache.image(forTricode: tricode) {
+            let luminance = TeamLogoCache.averageLuminance(forTricode: tricode)
+            let darkBoost: Double = (colorScheme == .dark && luminance < 0.18)
+                ? min(0.24, (0.18 - luminance) * 1.6)
+                : 0.0
+
             Image(nsImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
+                .brightness(darkBoost)
                 .frame(width: size, height: size)
         } else {
             Circle()

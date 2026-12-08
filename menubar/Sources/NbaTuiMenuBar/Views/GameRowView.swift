@@ -166,16 +166,26 @@ struct GameRowView: View {
                 .overlay {
                     if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
                         let logoSize: CGFloat = isCompact ? 116 : 128
+                        let luminance = TeamLogoCache.averageLuminance(forTricode: game.homeTeam.teamTricode)
+                        let isDarkLogoInDarkMode = colorScheme == .dark && luminance < 0.24
+                        let darkBrightnessBoost: Double = isDarkLogoInDarkMode
+                            ? min(0.34, (0.24 - luminance) * 1.7)
+                            : 0.0
+                        let darkBaseOpacity: Double = isDarkLogoInDarkMode ? 0.24 : 0.14
+                        let darkHoverOpacity: Double = isDarkLogoInDarkMode ? 0.34 : 0.23
+
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: logoSize, height: logoSize)
+                            .brightness(darkBrightnessBoost)
+                            .saturation(isDarkLogoInDarkMode ? 1.25 : 1.0)
                             .scaleEffect(isHovered ? 1.12 : 1.0)
                             .rotationEffect(.degrees(isHovered ? -11 : -14))
                             .blur(radius: isHovered ? 0 : 0.7)
                             .opacity(
                                 colorScheme == .dark
-                                    ? (isHovered ? 0.23 : 0.14)
+                                    ? (isHovered ? darkHoverOpacity : darkBaseOpacity)
                                     : (isHovered ? 0.17 : 0.11)
                             )
                             .offset(x: isHovered ? 12 : 16, y: isHovered ? 2 : 4)
