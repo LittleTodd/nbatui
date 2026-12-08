@@ -30,6 +30,26 @@ struct SettingsPanelView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 6) {
+                Text(l10n.t("Font Style", "字体风格"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Picker(l10n.t("Font Style", "字体风格"), selection: $model.fontTheme) {
+                    ForEach(AppFontTheme.allCases) { theme in
+                        Text(theme.displayName(l10n)).tag(theme)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+
+                Text(model.fontTheme.subtitle(l10n))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text(l10n.t("Favourite Team", "主队"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)

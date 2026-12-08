@@ -6,8 +6,12 @@ struct GameRowView: View {
     let favoriteTricode: String
     var isPinned: Bool = false
     var isCompact: Bool = false
+    var fontTheme: AppFontTheme = .broadcast
+    var language: AppLanguage = .en
     var onTogglePin: (() -> Void)? = nil
     var onSelect: (() -> Void)? = nil
+
+    private var typography: AppTypography { AppTypography(theme: fontTheme, language: language) }
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
@@ -261,7 +265,7 @@ struct GameRowView: View {
                 .frame(width: 9, alignment: .center)
 
             Text(displayName(for: team))
-                .font(.system(size: 12.5, weight: isEmphasized ? .semibold : .medium, design: .rounded))
+                .font(typography.teamName(size: 12.5, weight: isEmphasized ? .semibold : .medium))
                 .foregroundStyle(isEmphasized ? .primary : .secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -276,7 +280,7 @@ struct GameRowView: View {
 
             if let score {
                 Text("\(score)")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .font(typography.score(size: 13.5, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(isEmphasized ? .primary : .secondary)
                     .frame(minWidth: 26, alignment: .trailing)

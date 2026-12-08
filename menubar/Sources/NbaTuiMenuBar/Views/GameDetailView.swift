@@ -14,6 +14,7 @@ struct GameDetailView: View {
     @State private var selectedTeamTab: TeamTab = .away
     @State private var isLivePulsing: Bool = false
     private var l10n: L10n { L10n(model.appLanguage) }
+    private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
 
     private var awayWon: Bool {
         displayGame.isFinal && awayScore > homeScore
@@ -166,13 +167,13 @@ struct GameDetailView: View {
                 .opacity(isEmphasized ? 1.0 : 0.72)
 
             Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
-                .font(.system(.caption, design: .rounded, weight: isEmphasized ? .semibold : .medium))
+                .font(typography.teamName(size: 11.5, weight: isEmphasized ? .semibold : .medium))
                 .foregroundStyle(isEmphasized ? .primary : .secondary)
                 .lineLimit(1)
 
             if let score {
                 Text("\(score)")
-                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .font(typography.score(size: 22, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(isEmphasized ? .primary : .secondary)
             } else {

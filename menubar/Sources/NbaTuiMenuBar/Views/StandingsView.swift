@@ -21,6 +21,7 @@ struct StandingsView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     private var l10n: L10n { L10n(model.appLanguage) }
+    private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
     @State private var selectedTab: ConferenceTab = .east
     @State private var isLoading: Bool = false
     @State private var didPickInitialTab: Bool = false
@@ -125,7 +126,7 @@ struct StandingsView: View {
                 .foregroundStyle(.orange)
 
             Text(l10n.t("NBA Standings", "NBA 联盟排名"))
-                .font(.system(.headline, design: .rounded, weight: .bold))
+                .font(typography.ui(size: 14, weight: .bold))
 
             Spacer()
 
@@ -177,7 +178,7 @@ struct StandingsView: View {
                     }
                 } label: {
                     Text(tab.title(l10n))
-                        .font(.system(.caption, design: .rounded, weight: isSelected ? .semibold : .medium))
+                        .font(typography.ui(size: 11.5, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -269,7 +270,7 @@ struct StandingsView: View {
 
         return HStack(spacing: 5) {
             Text("\(entry.playoffRank)")
-                .font(.system(.caption2, design: .rounded, weight: isPlayoffSeed ? .bold : .medium))
+                .font(typography.score(size: 11, weight: isPlayoffSeed ? .bold : .semibold))
                 .monospacedDigit()
                 .foregroundStyle(
                     isPlayoffSeed
@@ -281,7 +282,7 @@ struct StandingsView: View {
             HStack(spacing: 6) {
                 TeamLogoView(tricode: tricode, size: 16)
                 Text(displayName(for: entry))
-                    .font(.system(.caption, design: .rounded, weight: isFavorite ? .bold : .medium))
+                    .font(typography.teamName(size: 11.5, weight: isFavorite ? .bold : .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.88)
@@ -294,12 +295,12 @@ struct StandingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text("\(entry.wins)")
-                .font(.caption.weight(.semibold))
+                .font(typography.score(size: 11.5, weight: .semibold))
                 .monospacedDigit()
                 .frame(width: 24, alignment: .trailing)
 
             Text("\(entry.losses)")
-                .font(.caption)
+                .font(typography.score(size: 11.5, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 24, alignment: .trailing)

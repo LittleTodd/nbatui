@@ -9,6 +9,7 @@ struct MenuBarPanel: View {
     @State private var hostWindow: NSWindow?
 
     private var l10n: L10n { L10n(model.appLanguage) }
+    private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
 
     private let gameGridColumns = [
         GridItem(.flexible(), spacing: 8),
@@ -135,7 +136,7 @@ struct MenuBarPanel: View {
                     } label: {
                         HStack(spacing: 4) {
                             Text(headerDateText)
-                                .font(.system(.caption, design: .rounded, weight: .semibold))
+                                .font(typography.ui(size: 11.5, weight: .semibold))
                                 .lineLimit(1)
 
                             Text("·")
@@ -393,6 +394,8 @@ struct MenuBarPanel: View {
             favoriteTricode: model.favoriteTeamTricode,
             isPinned: model.isGamePinned(game),
             isCompact: model.games.count >= 14,
+            fontTheme: model.fontTheme,
+            language: model.appLanguage,
             onTogglePin: model.canPin(game) ? { model.togglePin(for: game) } : nil,
             onSelect: { model.openGameDetail(game) }
         )
@@ -400,7 +403,7 @@ struct MenuBarPanel: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.caption.weight(.semibold))
+            .font(typography.ui(size: 11.5, weight: .semibold))
             .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.88 : 0.75))
             .padding(.horizontal, 4)
             .padding(.top, 2)
@@ -578,7 +581,7 @@ struct MenuBarPanel: View {
             HStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     Text(footerStatusText(at: context.date))
-                        .font(.caption2)
+                        .font(typography.ui(size: 10.5, weight: .regular))
                         .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.80 : 0.68))
                         .lineLimit(1)
                 }
@@ -590,7 +593,7 @@ struct MenuBarPanel: View {
                         StandingsWindowController.shared.toggle(model: model, anchorWindow: hostWindow)
                     } label: {
                         Label(l10n.t("Standings", "排名"), systemImage: "trophy")
-                            .font(.caption.weight(.medium))
+                            .font(typography.ui(size: 11.5, weight: .medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                     }
@@ -602,7 +605,7 @@ struct MenuBarPanel: View {
                         model.openNbaTui()
                     } label: {
                         Label(l10n.t("Open nbatui", "打开 nbatui"), systemImage: "terminal")
-                            .font(.caption.weight(.medium))
+                            .font(typography.ui(size: 11.5, weight: .medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                     }

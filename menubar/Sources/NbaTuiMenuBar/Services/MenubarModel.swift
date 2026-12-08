@@ -26,6 +26,7 @@ final class MenubarModel {
         static let repoPath = "nbatuiRepoPath"
         static let compactTickerEnabled = "compactTickerEnabled"
         static let appLanguage = AppLanguage.defaultsKey
+        static let fontTheme = AppFontTheme.defaultsKey
     }
 
     var appLanguage: AppLanguage {
@@ -34,6 +35,12 @@ final class MenubarModel {
             if oldValue != appLanguage {
                 headerDateText = GameTimeFormatter.headerDateLabel(for: selectedDate, locale: appLanguage.locale)
             }
+        }
+    }
+
+    var fontTheme: AppFontTheme {
+        didSet {
+            UserDefaults.standard.set(fontTheme.rawValue, forKey: DefaultsKey.fontTheme)
         }
     }
 
@@ -117,8 +124,10 @@ final class MenubarModel {
         self.dataClient = dataClient
         self.backendSupervisor = backendSupervisor ?? BackendSupervisor(dataClient: dataClient)
 
+        AppFontRegistry.registerBundledFonts()
         let initialLanguage = AppLanguage.storedOrSystem
         self.appLanguage = initialLanguage
+        self.fontTheme = AppFontTheme.storedOrDefault
 
         let today = Calendar.current.startOfDay(for: Date())
         let todayStr = GameTimeFormatter.localDateString(for: today)
