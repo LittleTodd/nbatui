@@ -6,6 +6,7 @@ struct MenuBarPanel: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var measuredGamesHeight: CGFloat = 0
+    @State private var hostWindow: NSWindow?
 
     private let gameGridColumns = [
         GridItem(.flexible(), spacing: 8),
@@ -30,6 +31,11 @@ struct MenuBarPanel: View {
         .frame(width: 404)
         .background {
             ZStack {
+                PanelWindowAccessor { resolved in
+                    if hostWindow !== resolved {
+                        hostWindow = resolved
+                    }
+                }
                 if colorScheme == .dark {
                     Color.black.opacity(0.18)
                 }
@@ -622,7 +628,7 @@ struct MenuBarPanel: View {
 
                 HStack(spacing: 6) {
                     Button {
-                        StandingsWindowController.shared.show(model: model)
+                        StandingsWindowController.shared.toggle(model: model, anchorWindow: hostWindow)
                     } label: {
                         Label("Standings", systemImage: "trophy")
                             .font(.caption.weight(.medium))
@@ -631,7 +637,7 @@ struct MenuBarPanel: View {
                     }
                     .buttonStyle(GlassCapsuleButtonStyle())
                     .keyboardShortcut("s", modifiers: .command)
-                    .help("View Eastern & Western Conference Standings")
+                    .help("View Eastern & Western Conference Standings (⌘S)")
 
                     Button {
                         model.openNbaTui()
@@ -729,5 +735,23 @@ private struct GlassCapsuleButtonBody: View {
             .onHover { hovering in
                 isHovered = hovering
             }
+    }
+}
+
+private struct PanelWindowAccessor: NSViewRepresentable {
+    let onResolve: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        Task { @MainActor [weak view] in
+            onResolve(view?.window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        Task { @MainActor [weak nsView] in
+            onResolve(nsView?.window)
+        }
     }
 }

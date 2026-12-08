@@ -15,6 +15,9 @@ struct StandingsView: View {
     }
 
     @Bindable var model: MenubarModel
+    @Bindable var presentationState: StandingsPresentationState
+    var onClose: () -> Void
+
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: ConferenceTab = .east
     @State private var isLoading: Bool = false
@@ -35,7 +38,9 @@ struct StandingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
+        VStack(alignment: .leading, spacing: 10) {
             headerBar
             conferenceTabs
 
@@ -65,9 +70,39 @@ struct StandingsView: View {
                 standingsTable(entries: entriesForSelectedConference)
             }
         }
-        .padding(16)
-        .frame(width: 448, height: 560)
-        .background(.ultraThinMaterial)
+        .padding(14)
+        .frame(width: 448, height: 590, alignment: .top)
+        .background(
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                if colorScheme == .dark {
+                    shape.fill(Color.black.opacity(0.18))
+                } else {
+                    shape.fill(Color.white.opacity(0.18))
+                }
+            }
+        )
+        .overlay(
+            shape.strokeBorder(
+                colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.65),
+                lineWidth: 1
+            )
+        )
+        .clipShape(shape)
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.16),
+            radius: 12,
+            x: 0,
+            y: 6
+        )
+        .scaleEffect(
+            x: presentationState.isPresented ? 1.0 : 0.96,
+            y: presentationState.isPresented ? 1.0 : 0.06,
+            anchor: .top
+        )
+        .offset(y: presentationState.isPresented ? 0 : -10)
+        .opacity(presentationState.isPresented ? 1.0 : 0.0)
+        .padding(.bottom, 12)
         .task {
             await refreshStandings(force: false)
             pickInitialConferenceIfNeeded()
@@ -107,6 +142,20 @@ struct StandingsView: View {
             )
             .disabled(isLoading)
             .help("Refresh standings")
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .frame(width: 26, height: 26)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.escape, modifiers: [])
+            .background(
+                Capsule()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+            )
+            .help("Close standings (Esc)")
         }
     }
 
@@ -169,7 +218,7 @@ struct StandingsView: View {
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, 6)
 
             Divider()
                 .opacity(colorScheme == .dark ? 0.35 : 0.6)
@@ -186,7 +235,7 @@ struct StandingsView: View {
                         }
                     }
                 }
-                .padding(.vertical, 3)
+                .padding(.vertical, 2)
             }
             .scrollIndicators(.hidden)
         }
@@ -225,7 +274,7 @@ struct StandingsView: View {
                 .frame(width: 20, alignment: .center)
 
             HStack(spacing: 6) {
-                TeamLogoView(tricode: tricode, size: 17)
+                TeamLogoView(tricode: tricode, size: 16)
                 Text(displayName(for: entry))
                     .font(.system(.caption, design: .rounded, weight: isFavorite ? .bold : .medium))
                     .foregroundStyle(.primary)
@@ -276,7 +325,7 @@ struct StandingsView: View {
                 .frame(width: 36, alignment: .trailing)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 5.5)
+        .padding(.vertical, 4.5)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(
@@ -305,7 +354,7 @@ struct StandingsView: View {
                 .frame(height: 0.75)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 3)
+        .padding(.vertical, 2.5)
     }
 
     private func resolvedTricode(for entry: StandingEntry) -> String {
