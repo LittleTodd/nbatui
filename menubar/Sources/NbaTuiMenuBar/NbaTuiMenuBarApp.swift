@@ -38,15 +38,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func installStatusItemRightClickMonitor() {
         rightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
-            MainActor.assumeIsolated {
+            let handled = MainActor.assumeIsolated {
                 guard let self,
                       let window = event.window,
                       window.className.contains("NSStatusBarWindow") else {
-                    return event
+                    return false
                 }
                 self.showStatusItemContextMenu(in: window)
-                return nil
+                return true
             }
+            return handled ? nil : event
         }
     }
 
