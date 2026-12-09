@@ -91,13 +91,6 @@ struct MenuBarPanel: View {
     private var headerView: some View {
         HStack(spacing: 6) {
             if model.showingSettings {
-                Text(l10n.t("Settings", "设置"))
-                    .font(.system(.caption, design: .rounded, weight: .semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .glassEffect(.regular, in: .capsule)
-
                 Spacer()
 
                 Button {
