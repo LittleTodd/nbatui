@@ -105,7 +105,7 @@ app.include_router(polymarket.router)
 @app.get("/health")
 async def health_check():
     """Health check endpoint"""
-    return {"status": "ok", "service": "nba-data-service"}
+    return {"status": "ok", "service": "nba-data-service", "pid": os.getpid()}
 
 
 if __name__ == "__main__":

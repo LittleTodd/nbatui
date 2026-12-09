@@ -31,9 +31,9 @@ final class NbaDataClient: Sendable {
         self.session = session
     }
 
-    func checkHealth(timeout: TimeInterval = 3.0) async -> Bool {
+    func fetchHealth(timeout: TimeInterval = 3.0) async -> HealthResponse? {
         guard let url = URL(string: "\(baseURL)/health") else {
-            return false
+            return nil
         }
 
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
@@ -42,13 +42,16 @@ final class NbaDataClient: Sendable {
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return false
+                return nil
             }
-            let decoded = try Self.decoder.decode(HealthResponse.self, from: data)
-            return decoded.status == "ok"
+            return try Self.decoder.decode(HealthResponse.self, from: data)
         } catch {
-            return false
+            return nil
         }
+    }
+
+    func checkHealth(timeout: TimeInterval = 3.0) async -> Bool {
+        await fetchHealth(timeout: timeout)?.status == "ok"
     }
 
     func fetchTodayGames(timeout: TimeInterval = 10.0) async throws -> [Game] {

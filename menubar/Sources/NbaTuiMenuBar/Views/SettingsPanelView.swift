@@ -40,6 +40,11 @@ struct SettingsPanelView: View {
         BackendSupervisor.validateRepoPath(draftRepoPath)
     }
 
+    private var isValidRepo: Bool {
+        if case .valid = validation { return true }
+        return false
+    }
+
     private var selectedFavoriteTeam: NBATeam? {
         NBATeams.team(forTricode: model.favoriteTeamTricode)
     }
@@ -210,10 +215,37 @@ struct SettingsPanelView: View {
                         .buttonStyle(GlassInlinePillButtonStyle(colorScheme: colorScheme))
                     }
 
-                    HStack(alignment: .center, spacing: 8) {
-                        validationStatusView
+                    HStack(alignment: .center, spacing: 6) {
+                        if model.isRestartingBackend {
+                            HStack(spacing: 5) {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                Text(l10n.t("Restarting…", "重启中…"))
+                                    .font(typography.ui(size: 11, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            validationStatusView
+                        }
 
                         Spacer(minLength: 4)
+
+                        Button {
+                            Task {
+                                await model.restartBackend()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text(l10n.t("Restart", "重启后台"))
+                                    .font(typography.ui(size: 11, weight: .medium))
+                            }
+                        }
+                        .buttonStyle(GlassInlinePillButtonStyle(colorScheme: colorScheme))
+                        .disabled(model.isRestartingBackend || !isValidRepo)
+                        .opacity((model.isRestartingBackend || !isValidRepo) ? 0.45 : 1.0)
+                        .help(l10n.t("Restart the local Python data service", "重启本地 Python 数据服务"))
 
                         Button {
                             model.revealBackendLog()
@@ -221,13 +253,14 @@ struct SettingsPanelView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "doc.text.magnifyingglass")
                                     .font(.system(size: 10, weight: .semibold))
-                                Text(l10n.t("Backend Log", "后台日志"))
+                                Text(l10n.t("Log", "日志"))
                                     .font(typography.ui(size: 11, weight: .medium))
                             }
                         }
                         .buttonStyle(GlassInlinePillButtonStyle(colorScheme: colorScheme))
                         .disabled(!model.backendLogExists)
                         .opacity(model.backendLogExists ? 1.0 : 0.45)
+                        .help(l10n.t("Reveal backend log in Finder", "在访达中显示后台日志"))
                     }
                 }
             }

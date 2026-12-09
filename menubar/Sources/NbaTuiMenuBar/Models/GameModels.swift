@@ -117,15 +117,18 @@ struct GamesResponse: Codable, Sendable {
 struct HealthResponse: Codable, Sendable {
     let status: String
     let service: String?
+    let pid: Int?
 
-    init(status: String, service: String? = nil) {
+    init(status: String, service: String? = nil, pid: Int? = nil) {
         self.status = status
         self.service = service
+        self.pid = pid
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.status = try container.decodeIfPresent(String.self, forKey: .status) ?? ""
         self.service = try container.decodeIfPresent(String.self, forKey: .service)
+        self.pid = try container.decodeIfPresent(Int.self, forKey: .pid)
     }
 }

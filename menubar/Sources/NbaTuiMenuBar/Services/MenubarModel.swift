@@ -82,6 +82,7 @@ final class MenubarModel {
     var lastUpdated: Date?
     var hasLoadedOnce: Bool = false
     var isRefreshing: Bool = false
+    var isRestartingBackend: Bool = false
     var showingSettings: Bool = false
     var backendState: BackendState = .idle {
         didSet {
@@ -795,7 +796,7 @@ final class MenubarModel {
 
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.refresh()
+            await self.refresh(restartExistingBackend: true)
 
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -817,7 +818,36 @@ final class MenubarModel {
         }
     }
 
-    func refresh() async {
+    func restartBackend() async {
+        guard !isRestartingBackend else { return }
+        isRestartingBackend = true
+        defer { isRestartingBackend = false }
+
+        dismissedBannerKey = nil
+        statusNotice = nil
+        backendState = .starting
+
+        let ensureResult = await backendSupervisor.restartBackend(repoPath: repoPath)
+        switch ensureResult {
+        case let .running(owned):
+            backendState = .running(owned: owned)
+            hasLoadedStandings = false
+            await refresh()
+            if !standingsByTeamId.isEmpty {
+                await loadStandingsIfNeeded(force: true)
+            }
+        case .needsRepoPath:
+            backendState = .needsRepoPath
+        case let .invalidRepo(path):
+            backendState = .invalidRepo(repoPath: path)
+        case let .missingVenv(path):
+            backendState = .missingVenv(repoPath: path)
+        case let .failed(message):
+            backendState = .offline(message)
+        }
+    }
+
+    func refresh(restartExistingBackend: Bool = false) async {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -825,11 +855,14 @@ final class MenubarModel {
         _ = reconcileCalendarRollover()
         dismissedBannerKey = nil
 
-        if !backendState.isRunning {
+        if !backendState.isRunning || restartExistingBackend {
             backendState = .starting
         }
 
-        let ensureResult = await backendSupervisor.ensureBackendRunning(repoPath: repoPath)
+        let ensureResult = await backendSupervisor.ensureBackendRunning(
+            repoPath: repoPath,
+            forceRestartExisting: restartExistingBackend
+        )
         switch ensureResult {
         case let .running(owned):
             backendState = .running(owned: owned)
@@ -1079,6 +1112,6 @@ final class MenubarModel {
             self.terminateObserver = nil
         }
 
-        backendSupervisor.stopIfOwned()
+        backendSupervisor.stopBackendOnQuit()
     }
 }
