@@ -5,55 +5,28 @@ struct MenuBarLabel: View {
     let model: MenubarModel
 
     var body: some View {
-        Group {
-            if let game = model.selectedTickerGame {
-                scoreboardView(for: game)
-            } else {
-                minimalIconView
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.tickerText ?? "NBA Scores")
+        let image = resolvedMenuBarImage()
+
+        Image(nsImage: image)
+            .renderingMode(image.isTemplate ? .template : .original)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(model.tickerText ?? "NBA Scores")
     }
 
-    @ViewBuilder
-    private func scoreboardView(for game: Game) -> some View {
-        let templateImage = MenuBarScoreboardRenderer.templateScoreboardImage(
-            for: game,
-            compact: model.compactTickerEnabled,
-            fontTheme: model.fontTheme
-        )
-
-        if game.isLive {
-            HStack(spacing: 4) {
-                Image(nsImage: MenuBarScoreboardRenderer.liveAccentBarImage())
-                    .renderingMode(.original)
-                    .accessibilityHidden(true)
-
-                Image(nsImage: templateImage)
-                    .accessibilityHidden(true)
-            }
-        } else {
-            Image(nsImage: templateImage)
-                .accessibilityHidden(true)
+    private func resolvedMenuBarImage() -> NSImage {
+        if let game = model.selectedTickerGame {
+            return MenuBarScoreboardRenderer.scoreboardImage(
+                for: game,
+                compact: model.compactTickerEnabled,
+                fontTheme: model.fontTheme
+            )
         }
-    }
 
-    private var minimalIconView: some View {
-        let icon = LucideBasketballGlyph.minimalTemplateNSImage(size: 16, strokeWidth: 1.55)
-        let hasLive = model.liveGameCount > 0
-
-        return ZStack(alignment: .topTrailing) {
-            Image(nsImage: icon)
-                .accessibilityHidden(true)
-
-            if hasLive {
-                Image(nsImage: MenuBarScoreboardRenderer.liveDotImage())
-                    .renderingMode(.original)
-                    .offset(x: 2, y: -1)
-                    .accessibilityHidden(true)
-            }
+        if model.liveGameCount > 0 {
+            return MenuBarScoreboardRenderer.minimalBasketballWithLiveDot()
         }
+
+        return LucideBasketballGlyph.minimalTemplateNSImage(size: 16, strokeWidth: 1.55)
     }
 }
 
@@ -62,47 +35,53 @@ enum MenuBarScoreboardRenderer {
     private static let liveAccentColor = NSColor(srgbRed: 1.0, green: 0.353, blue: 0.212, alpha: 1.0)
     @MainActor private static var cachedImages: [String: NSImage] = [:]
     @MainActor private static var cachedOrder: [String] = []
-    @MainActor private static var cachedLiveBar: NSImage?
-    @MainActor private static var cachedLiveDot: NSImage?
 
     @MainActor
-    static func liveAccentBarImage() -> NSImage {
-        if let cachedLiveBar {
-            return cachedLiveBar
+    static func minimalBasketballWithLiveDot() -> NSImage {
+        let cacheKey = "minimal-live"
+        if let cached = cachedImages[cacheKey] {
+            return cached
         }
-        let color = liveAccentColor
-        let size = NSSize(width: 2.5, height: 15)
-        let image = NSImage(size: size, flipped: true) { rect in
-            let path = NSBezierPath(roundedRect: rect, xRadius: 1.25, yRadius: 1.25)
-            color.setFill()
-            path.fill()
+
+        let iconSize: CGFloat = 16
+        let canvasSize = NSSize(width: 19, height: 18)
+        let dotColor = liveAccentColor
+
+        let image = NSImage(size: canvasSize, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else {
+                return false
+            }
+
+            let isDarkBar = isDarkDrawingAppearance()
+            let strokeColor = (isDarkBar ? NSColor.white : NSColor.black).withAlphaComponent(0.92).cgColor
+
+            let iconRect = CGRect(x: 0.5, y: 1.5, width: iconSize, height: iconSize)
+            let scale = iconSize / LucideBasketballGlyph.viewBoxSize
+            let fullPath = LucideBasketballGlyph.makeCGPath(in: iconRect)
+
+            context.saveGState()
+            context.addPath(fullPath)
+            context.setStrokeColor(strokeColor)
+            context.setLineWidth(1.55 * scale)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.strokePath()
+            context.restoreGState()
+
+            let dotRect = NSRect(x: 13.5, y: 1.0, width: 5.0, height: 5.0)
+            let dotPath = NSBezierPath(ovalIn: dotRect)
+            dotColor.setFill()
+            dotPath.fill()
+
             return true
         }
         image.isTemplate = false
-        cachedLiveBar = image
+        cacheImage(image, forKey: cacheKey)
         return image
     }
 
     @MainActor
-    static func liveDotImage() -> NSImage {
-        if let cachedLiveDot {
-            return cachedLiveDot
-        }
-        let color = liveAccentColor
-        let size = NSSize(width: 5, height: 5)
-        let image = NSImage(size: size, flipped: true) { rect in
-            let path = NSBezierPath(ovalIn: rect)
-            color.setFill()
-            path.fill()
-            return true
-        }
-        image.isTemplate = false
-        cachedLiveDot = image
-        return image
-    }
-
-    @MainActor
-    static func templateScoreboardImage(
+    static func scoreboardImage(
         for game: Game,
         compact: Bool,
         fontTheme: AppFontTheme
@@ -158,7 +137,7 @@ enum MenuBarScoreboardRenderer {
         return image
     }
 
-    // MARK: - Live & Final Two-Row Micro-Stack
+    // MARK: - Live & Final Two-Row Micro-Stack (Single Composite NSImage)
 
     private static func renderScoreImage(
         awayCode: String,
@@ -173,64 +152,56 @@ enum MenuBarScoreboardRenderer {
         let homeLeads = homeScore > awayScore
         let isTied = awayScore == homeScore
 
-        let awayTeamAlpha: CGFloat = (awayLeads || isTied) ? 0.88 : (isLive ? 0.52 : 0.45)
-        let homeTeamAlpha: CGFloat = (homeLeads || isTied) ? 0.88 : (isLive ? 0.52 : 0.45)
-        let awayScoreAlpha: CGFloat = (awayLeads || isTied) ? 1.0 : (isLive ? 0.58 : 0.48)
-        let homeScoreAlpha: CGFloat = (homeLeads || isTied) ? 1.0 : (isLive ? 0.58 : 0.48)
+        let awayTeamFont = teamFont(isLeading: awayLeads || isTied)
+        let homeTeamFont = teamFont(isLeading: homeLeads || isTied)
+        let awayScoreFont = scoreFont(isLeading: awayLeads || isTied, theme: fontTheme)
+        let homeScoreFont = scoreFont(isLeading: homeLeads || isTied, theme: fontTheme)
 
-        let awayTeamAttr = makeAttributed(
-            awayCode,
-            font: teamFont(isLeading: awayLeads || isTied),
-            alpha: awayTeamAlpha,
-            kern: 0.35
-        )
-        let homeTeamAttr = makeAttributed(
-            homeCode,
-            font: teamFont(isLeading: homeLeads || isTied),
-            alpha: homeTeamAlpha,
-            kern: 0.35
-        )
-        let awayScoreAttr = makeAttributed(
-            "\(awayScore)",
-            font: scoreFont(isLeading: awayLeads || isTied, theme: fontTheme),
-            alpha: awayScoreAlpha
-        )
-        let homeScoreAttr = makeAttributed(
-            "\(homeScore)",
-            font: scoreFont(isLeading: homeLeads || isTied, theme: fontTheme),
-            alpha: homeScoreAlpha
-        )
+        let awayTeamAlpha: CGFloat = (awayLeads || isTied) ? 0.90 : (isLive ? 0.56 : 0.45)
+        let homeTeamAlpha: CGFloat = (homeLeads || isTied) ? 0.90 : (isLive ? 0.56 : 0.45)
+        let awayScoreAlpha: CGFloat = (awayLeads || isTied) ? 1.0 : (isLive ? 0.62 : 0.48)
+        let homeScoreAlpha: CGFloat = (homeLeads || isTied) ? 1.0 : (isLive ? 0.62 : 0.48)
 
-        let statusAttrs: [NSAttributedString] = statusLines.enumerated().map { idx, text in
+        let awayScoreText = "\(awayScore)"
+        let homeScoreText = "\(homeScore)"
+
+        // Measure layout widths using neutral color
+        let teamWidth = ceil(max(
+            makeAttributed(awayCode, font: awayTeamFont, color: .black, kern: 0.35).size().width,
+            makeAttributed(homeCode, font: homeTeamFont, color: .black, kern: 0.35).size().width
+        ))
+        let scoreWidth = ceil(max(
+            makeAttributed(awayScoreText, font: awayScoreFont, color: .black).size().width,
+            makeAttributed(homeScoreText, font: homeScoreFont, color: .black).size().width
+        ))
+
+        let statusFonts: [NSFont] = statusLines.enumerated().map { idx, _ in
             if statusLines.count == 2 {
-                let isTop = idx == 0
-                return makeAttributed(
-                    text,
-                    font: isTop
-                        ? NSFont.systemFont(ofSize: 8.0, weight: .semibold)
-                        : NSFont.monospacedDigitSystemFont(ofSize: 8.0, weight: .medium),
-                    alpha: isTop ? 0.84 : 0.54
-                )
-            } else {
-                return makeAttributed(
-                    text,
-                    font: NSFont.systemFont(ofSize: 8.5, weight: .semibold),
-                    alpha: isLive ? 0.72 : 0.52
-                )
+                return idx == 0
+                    ? NSFont.systemFont(ofSize: 8.0, weight: .semibold)
+                    : NSFont.monospacedDigitSystemFont(ofSize: 8.0, weight: .medium)
             }
+            return NSFont.systemFont(ofSize: 8.5, weight: .semibold)
+        }
+        let statusAlphas: [CGFloat] = statusLines.enumerated().map { idx, _ in
+            if statusLines.count == 2 {
+                return idx == 0 ? 0.86 : 0.58
+            }
+            return isLive ? 0.76 : 0.52
         }
 
-        let leftBarInset: CGFloat = isLive ? 0 : 6.0 // 2pt muted bar + 4pt gap for Final
-        let teamWidth = ceil(max(awayTeamAttr.size().width, homeTeamAttr.size().width))
-        let teamScoreGap: CGFloat = 5.0
-        let scoreWidth = ceil(max(awayScoreAttr.size().width, homeScoreAttr.size().width))
+        let hasStatus = !statusLines.isEmpty
+        let statusWidth: CGFloat = hasStatus
+            ? ceil(zip(statusLines, statusFonts).map { text, font in
+                makeAttributed(text, font: font, color: .black).size().width
+            }.max() ?? 0)
+            : 0
 
-        let hasStatus = !statusAttrs.isEmpty
+        let barWidth: CGFloat = isLive ? 2.5 : 2.0
+        let leftBarInset: CGFloat = barWidth + 4.5
+        let teamScoreGap: CGFloat = 5.0
         let dividerGap: CGFloat = 5.0
         let dividerWidth: CGFloat = 1.0
-        let statusWidth = hasStatus
-            ? ceil(statusAttrs.map { $0.size().width }.max() ?? 0)
-            : 0
 
         let totalWidth = leftBarInset
             + teamWidth
@@ -238,14 +209,51 @@ enum MenuBarScoreboardRenderer {
             + scoreWidth
             + (hasStatus ? dividerGap + dividerWidth + dividerGap + statusWidth : 0)
 
+        let accentColor = liveAccentColor
         let imageSize = NSSize(width: ceil(totalWidth), height: barHeight)
+
         let image = NSImage(size: imageSize, flipped: true) { _ in
-            if !isLive {
-                let barRect = NSRect(x: 0, y: 4.0, width: 2.0, height: 14.0)
-                let barPath = NSBezierPath(roundedRect: barRect, xRadius: 1.0, yRadius: 1.0)
-                NSColor(white: 0, alpha: 0.25).setFill()
+            let baseInk: NSColor
+            if isLive {
+                baseInk = isDarkDrawingAppearance() ? .white : .black
+            } else {
+                baseInk = .black
+            }
+
+            if isLive {
+                let barRect = NSRect(x: 0, y: 3.5, width: barWidth, height: 15.0)
+                let barPath = NSBezierPath(roundedRect: barRect, xRadius: barWidth / 2, yRadius: barWidth / 2)
+                accentColor.setFill()
+                barPath.fill()
+            } else {
+                let barRect = NSRect(x: 0, y: 4.0, width: barWidth, height: 14.0)
+                let barPath = NSBezierPath(roundedRect: barRect, xRadius: barWidth / 2, yRadius: barWidth / 2)
+                baseInk.withAlphaComponent(0.25).setFill()
                 barPath.fill()
             }
+
+            let awayTeamAttr = makeAttributed(
+                awayCode,
+                font: awayTeamFont,
+                color: baseInk.withAlphaComponent(awayTeamAlpha),
+                kern: 0.35
+            )
+            let homeTeamAttr = makeAttributed(
+                homeCode,
+                font: homeTeamFont,
+                color: baseInk.withAlphaComponent(homeTeamAlpha),
+                kern: 0.35
+            )
+            let awayScoreAttr = makeAttributed(
+                awayScoreText,
+                font: awayScoreFont,
+                color: baseInk.withAlphaComponent(awayScoreAlpha)
+            )
+            let homeScoreAttr = makeAttributed(
+                homeScoreText,
+                font: homeScoreFont,
+                color: baseInk.withAlphaComponent(homeScoreAlpha)
+            )
 
             let topCenterY: CGFloat = 6.2
             let bottomCenterY: CGFloat = 15.8
@@ -268,13 +276,21 @@ enum MenuBarScoreboardRenderer {
             if hasStatus {
                 let dividerX = scoreRightX + dividerGap
                 let dividerRect = NSRect(x: dividerX, y: 4.5, width: dividerWidth, height: 13.0)
-                NSColor(white: 0, alpha: 0.22).setFill()
+                baseInk.withAlphaComponent(0.22).setFill()
                 dividerRect.fill()
 
                 let statusOriginX = dividerX + dividerWidth + dividerGap
-                if statusAttrs.count == 2 {
-                    let topAttr = statusAttrs[0]
-                    let botAttr = statusAttrs[1]
+                if statusLines.count == 2 {
+                    let topAttr = makeAttributed(
+                        statusLines[0],
+                        font: statusFonts[0],
+                        color: baseInk.withAlphaComponent(statusAlphas[0])
+                    )
+                    let botAttr = makeAttributed(
+                        statusLines[1],
+                        font: statusFonts[1],
+                        color: baseInk.withAlphaComponent(statusAlphas[1])
+                    )
                     drawCenteredVertically(
                         topAttr,
                         x: statusOriginX + (statusWidth - topAttr.size().width) / 2,
@@ -285,7 +301,8 @@ enum MenuBarScoreboardRenderer {
                         x: statusOriginX + (statusWidth - botAttr.size().width) / 2,
                         centerY: bottomCenterY
                     )
-                } else if let single = statusAttrs.first {
+                } else if let text = statusLines.first, let font = statusFonts.first, let alpha = statusAlphas.first {
+                    let single = makeAttributed(text, font: font, color: baseInk.withAlphaComponent(alpha))
                     drawCenteredVertically(
                         single,
                         x: statusOriginX + (statusWidth - single.size().width) / 2,
@@ -296,29 +313,39 @@ enum MenuBarScoreboardRenderer {
 
             return true
         }
-        image.isTemplate = true
+        image.isTemplate = !isLive
         return image
     }
 
-    // MARK: - Scheduled Two-Row Matchup
+    // MARK: - Scheduled Two-Row Matchup (Template NSImage)
 
     private static func renderScheduledImage(
         awayCode: String,
         homeCode: String,
         tipOffText: String?
     ) -> NSImage {
-        let awayAttr = makeAttributed(awayCode, font: teamFont(isLeading: true), alpha: 0.86, kern: 0.35)
-        let homeAttr = makeAttributed(homeCode, font: teamFont(isLeading: true), alpha: 0.86, kern: 0.35)
+        let awayAttr = makeAttributed(
+            awayCode,
+            font: teamFont(isLeading: true),
+            color: NSColor(white: 0, alpha: 0.86),
+            kern: 0.35
+        )
+        let homeAttr = makeAttributed(
+            homeCode,
+            font: teamFont(isLeading: true),
+            color: NSColor(white: 0, alpha: 0.86),
+            kern: 0.35
+        )
 
         let tipOffAttr: NSAttributedString? = tipOffText.map {
             makeAttributed(
                 $0,
                 font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium),
-                alpha: 0.78
+                color: NSColor(white: 0, alpha: 0.78)
             )
         }
 
-        let leftBarInset: CGFloat = 6.0
+        let leftBarInset: CGFloat = 6.5
         let teamWidth = ceil(max(awayAttr.size().width, homeAttr.size().width))
         let dividerGap: CGFloat = 5.0
         let dividerWidth: CGFloat = 1.0
@@ -357,7 +384,12 @@ enum MenuBarScoreboardRenderer {
         return image
     }
 
-    // MARK: - Formatting & Typography Helpers
+    // MARK: - Appearance & Typography Helpers
+
+    private static func isDarkDrawingAppearance() -> Bool {
+        let match = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua])
+        return match == .darkAqua
+    }
 
     private static func liveStatusLines(for game: Game) -> [String] {
         let clock = game.gameClock.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -420,12 +452,12 @@ enum MenuBarScoreboardRenderer {
     private static func makeAttributed(
         _ string: String,
         font: NSFont,
-        alpha: CGFloat,
+        color: NSColor,
         kern: CGFloat = 0
     ) -> NSAttributedString {
         var attrs: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: NSColor(white: 0, alpha: alpha)
+            .foregroundColor: color
         ]
         if kern != 0 {
             attrs[.kern] = kern
