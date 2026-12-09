@@ -24,6 +24,7 @@ struct StandingsView: View {
     @Namespace private var conferenceTabNamespace
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
     @State private var selectedTab: ConferenceTab = .east
     @State private var isLoading: Bool = false
     @State private var refreshSpinAngle: Double = 0
@@ -85,18 +86,17 @@ struct StandingsView: View {
             .background(
                 ZStack {
                     shape.fill(.ultraThinMaterial)
-                    if colorScheme == .dark {
-                        shape.fill(Color.black.opacity(0.18))
-                    } else {
-                        shape.fill(Color.white.opacity(0.18))
-                    }
+                    palette.panelBackdrop
                 }
             )
             .overlay(
-                shape.strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.65),
-                    lineWidth: 1
-                )
+                Group {
+                    if colorScheme == .dark {
+                        shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                    } else {
+                        shape.strokeBorder(palette.lightGlacierRimGradient(), lineWidth: 1)
+                    }
+                }
             )
             .clipShape(shape)
             .shadow(
@@ -126,10 +126,11 @@ struct StandingsView: View {
         HStack(spacing: 8) {
             Image(systemName: "trophy.fill")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(colorScheme == .dark ? Color.orange : palette.cobaltAccent)
 
             Text(l10n.t("NBA Standings", "NBA 联盟排名"))
                 .font(typography.ui(size: 14, weight: .bold))
+                .foregroundStyle(palette.primaryText)
 
             Spacer()
 
@@ -253,14 +254,18 @@ struct StandingsView: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.28) : Color.white.opacity(0.45))
+                .fill(palette.surfaceFill())
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.65),
-                    lineWidth: 1
-                )
+            Group {
+                if colorScheme == .dark {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                } else {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(palette.lightGlacierRimGradient(), lineWidth: 1)
+                }
+            }
         )
     }
 

@@ -83,39 +83,44 @@ struct GameRowView: View {
         onTogglePin != nil && (isPinned || isHovered)
     }
 
-    private var borderColor: Color {
-        if isPinned {
-            return Color.accentColor.opacity(isHovered ? 0.80 : 0.60)
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
+
+    /// The team whose signature color drives the Dark Mode Prism Glass card tint.
+    private var prismTeamTricode: String {
+        if game.isFinal {
+            if awayWon { return game.awayTeam.teamTricode }
+            return game.homeTeam.teamTricode
         }
         if game.isLive {
-            return Color.red.opacity(isHovered ? 0.48 : 0.32)
+            if game.awayTeam.score > game.homeTeam.score {
+                return game.awayTeam.teamTricode
+            }
+            return game.homeTeam.teamTricode
         }
-        if colorScheme == .dark {
-            return Color.white.opacity(isHovered ? 0.22 : 0.12)
+        if !favoriteTricode.isEmpty,
+           game.awayTeam.teamTricode.caseInsensitiveCompare(favoriteTricode) == .orderedSame {
+            return game.awayTeam.teamTricode
         }
-        return Color.primary.opacity(isHovered ? 0.18 : 0.08)
+        return game.homeTeam.teamTricode
+    }
+
+    private var prismColor: Color {
+        AppPalette.prismTintColor(forTricode: prismTeamTricode)
     }
 
     private var borderWidth: CGFloat {
-        isPinned ? 1.5 : 1
+        isPinned ? 1.5 : 1.0
     }
 
-    private var cardSurfaceColor: Color {
-        if colorScheme == .dark {
-            return Color.black.opacity(isHovered ? 0.44 : 0.34)
-        }
-        return Color.white.opacity(isHovered ? 0.36 : 0.24)
-    }
-
-    private var lightGlassRimGradient: LinearGradient {
+    private var darkPrismBorderGradient: LinearGradient {
         LinearGradient(
-            colors: [
-                Color.white.opacity(isHovered ? 0.80 : 0.62),
-                Color.white.opacity(isHovered ? 0.28 : 0.16),
-                Color.primary.opacity(isHovered ? 0.16 : 0.10)
+            stops: [
+                .init(color: Color.white.opacity(isHovered ? 0.52 : 0.36), location: 0.0),
+                .init(color: prismColor.opacity(isHovered ? 0.92 : 0.72), location: 0.32),
+                .init(color: prismColor.opacity(isHovered ? 0.65 : 0.45), location: 1.0)
             ],
-            startPoint: .top,
-            endPoint: .bottom
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
         )
     }
 
@@ -134,6 +139,8 @@ struct GameRowView: View {
 
     var body: some View {
         let cardShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        let awayLeading = game.isLive && game.awayTeam.score > game.homeTeam.score
+        let homeLeading = game.isLive && game.homeTeam.score > game.awayTeam.score
 
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: isCompact ? 3 : 4) {
@@ -141,12 +148,14 @@ struct GameRowView: View {
                     team: game.awayTeam,
                     isHome: false,
                     isEmphasized: !game.isFinal || awayWon,
+                    isWinningScore: awayWon || awayLeading,
                     score: game.isScheduled ? nil : game.awayTeam.score
                 )
                 teamLine(
                     team: game.homeTeam,
                     isHome: true,
                     isEmphasized: !game.isFinal || homeWon,
+                    isWinningScore: homeWon || homeLeading,
                     score: game.isScheduled ? nil : game.homeTeam.score
                 )
             }
@@ -154,7 +163,7 @@ struct GameRowView: View {
 
             if showsStatusColumn {
                 Rectangle()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.primary.opacity(0.10))
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.16) : palette.primaryText.opacity(0.12))
                     .frame(width: 1, height: isCompact ? 26 : 30)
 
                 statusColumn
@@ -176,41 +185,56 @@ struct GameRowView: View {
                 if colorScheme == .light {
                     cardShape
                         .fill(.ultraThinMaterial)
-                }
-                cardShape
-                    .fill(cardSurfaceColor)
-                if colorScheme == .light {
+                    cardShape
+                        .fill(palette.surfaceFill(isHovered: isHovered))
+                    cardShape
+                        .fill(palette.lightGlacierSheen(isHovered: isHovered))
+                } else {
+                    cardShape
+                        .fill(palette.surfaceFill(isHovered: isHovered))
+                    // Team-Tinted Prism Glass translucent wash
+                    cardShape
+                        .fill(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: prismColor.opacity(isHovered ? 0.36 : 0.27), location: 0.0),
+                                    .init(color: prismColor.opacity(isHovered ? 0.20 : 0.14), location: 0.52),
+                                    .init(color: prismColor.opacity(isHovered ? 0.30 : 0.22), location: 1.0)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    // Subtle top glass specular reflection
                     cardShape
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(isHovered ? 0.34 : 0.24),
-                                    Color.white.opacity(0.02)
+                                    Color.white.opacity(isHovered ? 0.14 : 0.09),
+                                    Color.white.opacity(0.0)
                                 ],
                                 startPoint: .top,
-                                endPoint: .bottom
+                                endPoint: .center
                             )
                         )
                 }
             }
                 .overlay {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .clear, location: 0.22),
-                            .init(
-                                color: homeAmbientColor.opacity(
-                                    colorScheme == .dark
-                                        ? (isHovered ? 0.22 : 0.16)
-                                        : (isHovered ? 0.14 : 0.10)
-                                ),
-                                location: 1.0
-                            )
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .allowsHitTesting(false)
+                    if colorScheme == .light {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .clear, location: 0.35),
+                                .init(
+                                    color: homeAmbientColor.opacity(isHovered ? 0.10 : 0.06),
+                                    location: 1.0
+                                )
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .allowsHitTesting(false)
+                    }
                 }
                 .overlay {
                     if let homeLogo = TeamLogoCache.image(forTricode: game.homeTeam.teamTricode) {
@@ -220,22 +244,22 @@ struct GameRowView: View {
                         let darkBrightnessBoost: Double = isDarkLogoInDarkMode
                             ? min(0.34, (0.24 - luminance) * 1.7)
                             : 0.0
-                        let darkBaseOpacity: Double = isDarkLogoInDarkMode ? 0.24 : 0.14
-                        let darkHoverOpacity: Double = isDarkLogoInDarkMode ? 0.34 : 0.23
+                        let darkBaseOpacity: Double = isDarkLogoInDarkMode ? 0.22 : 0.14
+                        let darkHoverOpacity: Double = isDarkLogoInDarkMode ? 0.32 : 0.22
 
                         Image(nsImage: homeLogo)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: logoSize, height: logoSize)
                             .brightness(darkBrightnessBoost)
-                            .saturation(isDarkLogoInDarkMode ? 1.25 : 1.0)
+                            .saturation(colorScheme == .dark ? (isDarkLogoInDarkMode ? 1.15 : 0.85) : 1.18)
                             .scaleEffect(isHovered ? 1.12 : 1.0)
                             .rotationEffect(.degrees(isHovered ? -11 : -14))
-                            .blur(radius: isHovered ? 0 : 0.7)
+                            .blur(radius: isHovered ? 0 : 0.5)
                             .opacity(
                                 colorScheme == .dark
                                     ? (isHovered ? darkHoverOpacity : darkBaseOpacity)
-                                    : (isHovered ? 0.17 : 0.11)
+                                    : (isHovered ? 0.21 : 0.15)
                             )
                             .offset(x: isHovered ? 12 : 16, y: isHovered ? 2 : 4)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -257,20 +281,40 @@ struct GameRowView: View {
                 .overlay {
                     if game.isLive {
                         cardShape
-                            .fill(Color.red.opacity(colorScheme == .dark ? 0.08 : 0.06))
+                            .fill(palette.liveAccent.opacity(colorScheme == .dark ? 0.10 : 0.05))
                     }
                 }
                 .clipShape(cardShape)
         )
         .overlay {
-            if colorScheme == .light && !isPinned && !game.isLive {
+            if isPinned {
                 cardShape
-                    .strokeBorder(lightGlassRimGradient, lineWidth: 1)
+                    .strokeBorder(
+                        (colorScheme == .dark ? prismColor : palette.cobaltAccent).opacity(isHovered ? 0.90 : 0.72),
+                        lineWidth: 1.5
+                    )
+            } else if game.isLive {
+                cardShape
+                    .strokeBorder(
+                        palette.liveAccent.opacity(isHovered ? 0.65 : 0.45),
+                        lineWidth: 1.15
+                    )
+            } else if colorScheme == .dark {
+                cardShape
+                    .strokeBorder(darkPrismBorderGradient, lineWidth: 1.0)
             } else {
                 cardShape
-                    .strokeBorder(borderColor, lineWidth: borderWidth)
+                    .strokeBorder(palette.lightGlacierRimGradient(isHovered: isHovered), lineWidth: 1.0)
             }
         }
+        .shadow(
+            color: colorScheme == .dark
+                ? prismColor.opacity(isHovered ? 0.30 : 0.16)
+                : palette.cardShadowColor,
+            radius: colorScheme == .dark ? (isHovered ? 8 : 5) : (isHovered ? 6 : 4),
+            x: 0,
+            y: colorScheme == .dark ? 0 : 2
+        )
         .scaleEffect(isTapped ? 0.985 : 1.0)
         .contentShape(cardShape)
         .onHover { hovering in
@@ -345,17 +389,18 @@ struct GameRowView: View {
         team: GameTeam,
         isHome: Bool,
         isEmphasized: Bool,
+        isWinningScore: Bool,
         score: Int?
     ) -> some View {
         HStack(spacing: 4) {
             Text(isHome ? "@" : "")
                 .font(.caption2)
-                .foregroundStyle(colorScheme == .dark ? Color.secondary.opacity(0.90) : Color.primary.opacity(0.45))
+                .foregroundStyle(palette.tertiaryText)
                 .frame(width: 9, alignment: .center)
 
             Text(displayName(for: team))
                 .font(typography.teamName(size: 12.5, weight: isEmphasized ? .semibold : .medium))
-                .foregroundStyle(isEmphasized ? .primary : .secondary)
+                .foregroundStyle(isEmphasized ? palette.primaryText : palette.secondaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
 
@@ -369,11 +414,17 @@ struct GameRowView: View {
 
             if let score {
                 let isFlashing = isHome ? homeScoreFlashing : awayScoreFlashing
+                let resolvedScoreColor: Color = {
+                    if isFlashing { return .orange }
+                    if isWinningScore { return palette.winningScoreColor }
+                    return isEmphasized ? palette.standardScoreColor : palette.secondaryText
+                }()
+
                 Text("\(score)")
                     .font(typography.score(size: 13.5, weight: .bold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .foregroundStyle(isFlashing ? Color.orange : (isEmphasized ? Color.primary : Color.secondary))
+                    .foregroundStyle(resolvedScoreColor)
                     .scaleEffect(isFlashing ? 1.12 : 1.0)
                     .frame(minWidth: 26, alignment: .trailing)
                     .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: score)

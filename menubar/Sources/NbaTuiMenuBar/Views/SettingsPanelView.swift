@@ -11,11 +11,10 @@ struct SettingsPanelView: View {
 
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
 
     private var cardSurfaceColor: Color {
-        colorScheme == .dark
-            ? Color.black.opacity(0.32)
-            : Color.white.opacity(0.28)
+        palette.surfaceFill()
     }
 
     private var rowDividerColor: Color {
@@ -286,7 +285,7 @@ struct SettingsPanelView: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(typography.ui(size: 11, weight: .semibold))
-                .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.84 : 0.72))
+                .foregroundStyle(palette.sectionHeaderColor(for: .neutral))
                 .padding(.horizontal, 4)
 
             content()

@@ -13,6 +13,7 @@ struct MenuBarPanel: View {
 
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
 
     private var activeScreenKey: String {
         if model.showingSettings { return "settings" }
@@ -57,9 +58,7 @@ struct MenuBarPanel: View {
                         hostWindow = resolved
                     }
                 }
-                if colorScheme == .dark {
-                    Color.black.opacity(0.18)
-                }
+                palette.panelBackdrop
                 if !model.showingSettings && model.selectedDetailGame == nil {
                     multiDayKeyboardShortcuts
                 }
@@ -163,6 +162,7 @@ struct MenuBarPanel: View {
                         HStack(spacing: 4) {
                             Text(headerDateText)
                                 .font(typography.ui(size: 11.5, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
                                 .lineLimit(1)
                                 .id(headerDateText)
                                 .transition(reduceMotion ? .opacity : .asymmetric(
@@ -172,34 +172,34 @@ struct MenuBarPanel: View {
 
                             Text("·")
                                 .font(.caption)
-                                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.55) : Color.primary.opacity(0.45))
+                                .foregroundStyle(palette.tertiaryText)
 
                             if !model.backendState.isRunning {
                                 Text(headerUnavailableText)
                                     .font(.caption)
-                                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.78) : Color.secondary)
+                                    .foregroundStyle(palette.secondaryText)
                                     .lineLimit(1)
                             } else if model.liveGameCount > 0 {
                                 HStack(spacing: 3) {
                                     Circle()
-                                        .fill(Color.red)
+                                        .fill(palette.liveAccent)
                                         .frame(width: 5, height: 5)
                                     Text(l10n.liveCount(model.liveGameCount))
                                         .font(.caption.weight(.medium))
                                         .monospacedDigit()
-                                        .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
+                                        .foregroundStyle(palette.primaryText.opacity(0.88))
                                         .lineLimit(1)
                                 }
                             } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
                                 Text(l10n.t("Loading…", "加载中…"))
                                     .font(.caption)
-                                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.78) : Color.secondary)
+                                    .foregroundStyle(palette.secondaryText)
                                     .lineLimit(1)
                             } else {
                                 Text(headerGameCountText)
                                     .font(.caption)
                                     .monospacedDigit()
-                                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.80) : Color.secondary)
+                                    .foregroundStyle(palette.secondaryText)
                                     .lineLimit(1)
                             }
                         }
@@ -339,15 +339,15 @@ struct MenuBarPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if !model.liveGames.isEmpty {
-                        gameSection(title: l10n.t("Live", "进行中"), games: model.liveGames)
+                        gameSection(title: l10n.t("Live", "进行中"), kind: .live, games: model.liveGames)
                     }
 
                     if !model.scheduledGames.isEmpty {
-                        gameSection(title: l10n.t("Scheduled", "未开始"), games: model.scheduledGames)
+                        gameSection(title: l10n.t("Scheduled", "未开始"), kind: .scheduled, games: model.scheduledGames)
                     }
 
                     if !model.finalGames.isEmpty {
-                        gameSection(title: l10n.t("Final", "已结束"), games: model.finalGames)
+                        gameSection(title: l10n.t("Final", "已结束"), kind: .final, games: model.finalGames)
                     }
                 }
                 .padding(.top, 2)
@@ -386,9 +386,9 @@ struct MenuBarPanel: View {
         }
     }
 
-    private func gameSection(title: String, games: [Game]) -> some View {
+    private func gameSection(title: String, kind: AppPalette.SectionKind, games: [Game]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionHeader(title)
+            sectionHeader(title, kind: kind)
             LazyVGrid(columns: gameGridColumns, spacing: 8) {
                 ForEach(games) { game in
                     gameRow(for: game)
@@ -434,10 +434,10 @@ struct MenuBarPanel: View {
         )
     }
 
-    private func sectionHeader(_ title: String) -> some View {
+    private func sectionHeader(_ title: String, kind: AppPalette.SectionKind) -> some View {
         Text(title)
             .font(typography.ui(size: 11.5, weight: .semibold))
-            .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.88 : 0.75))
+            .foregroundStyle(palette.sectionHeaderColor(for: kind))
             .padding(.horizontal, 4)
             .padding(.top, 2)
     }
@@ -631,7 +631,7 @@ struct MenuBarPanel: View {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     Text(footerStatusText(at: context.date))
                         .font(typography.ui(size: 10.5, weight: .regular))
-                        .foregroundStyle(.primary.opacity(colorScheme == .dark ? 0.80 : 0.68))
+                        .foregroundStyle(palette.primaryText.opacity(colorScheme == .dark ? 0.72 : 0.78))
                         .lineLimit(1)
                 }
 
@@ -641,10 +641,16 @@ struct MenuBarPanel: View {
                     Button {
                         StandingsWindowController.shared.toggle(model: model, anchorWindow: hostWindow)
                     } label: {
-                        Label(l10n.t("Standings", "排名"), systemImage: "trophy")
-                            .font(typography.ui(size: 11.5, weight: .medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                        HStack(spacing: 5) {
+                            Image(systemName: "trophy")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(palette.actionIconColor)
+                            Text(l10n.t("Standings", "排名"))
+                                .font(typography.ui(size: 11.5, weight: .medium))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
                     }
                     .buttonStyle(GlassCapsuleButtonStyle())
                     .keyboardShortcut("s", modifiers: .command)
@@ -654,10 +660,16 @@ struct MenuBarPanel: View {
                         StandingsWindowController.shared.closeAnimated()
                         model.openNbaTui()
                     } label: {
-                        Label(l10n.t("Open nbatui", "打开 nbatui"), systemImage: "terminal")
-                            .font(typography.ui(size: 11.5, weight: .medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                        HStack(spacing: 5) {
+                            Image(systemName: "terminal")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(palette.actionIconColor)
+                            Text(l10n.t("Open nbatui", "打开 nbatui"))
+                                .font(typography.ui(size: 11.5, weight: .medium))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
                     }
                     .buttonStyle(GlassCapsuleButtonStyle())
                     .keyboardShortcut("o", modifiers: .command)

@@ -18,6 +18,7 @@ struct GameDetailView: View {
     @State private var statBarsRevealed: Bool = false
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
 
     private var awayWon: Bool {
         displayGame.isFinal && awayScore > homeScore
@@ -65,9 +66,7 @@ struct GameDetailView: View {
     }
 
     private var cardSurfaceColor: Color {
-        colorScheme == .dark
-            ? Color.black.opacity(0.36)
-            : Color.white.opacity(0.28)
+        palette.surfaceFill()
     }
 
     private func shortTeamName(name: String, city: String, tricode: String) -> String {
@@ -127,11 +126,14 @@ struct GameDetailView: View {
 
     private var matchupHeaderCard: some View {
         let current = displayGame
+        let awayLeading = current.isLive && awayScore > homeScore
+        let homeLeading = current.isLive && homeScore > awayScore
         return HStack(alignment: .center, spacing: 8) {
             teamScoreColumn(
                 team: current.awayTeam,
                 score: current.isScheduled ? nil : awayScore,
                 isEmphasized: !current.isFinal || awayWon,
+                isWinningScore: awayWon || awayLeading,
                 isHome: false
             )
 
@@ -150,6 +152,7 @@ struct GameDetailView: View {
                 team: current.homeTeam,
                 score: current.isScheduled ? nil : homeScore,
                 isEmphasized: !current.isFinal || homeWon,
+                isWinningScore: homeWon || homeLeading,
                 isHome: true
             )
         }
@@ -163,6 +166,7 @@ struct GameDetailView: View {
         team: GameTeam,
         score: Int?,
         isEmphasized: Bool,
+        isWinningScore: Bool,
         isHome: Bool
     ) -> some View {
         VStack(spacing: 5) {
@@ -171,7 +175,7 @@ struct GameDetailView: View {
 
             Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
                 .font(typography.teamName(size: 11.5, weight: isEmphasized ? .semibold : .medium))
-                .foregroundStyle(isEmphasized ? .primary : .secondary)
+                .foregroundStyle(isEmphasized ? palette.primaryText : palette.secondaryText)
                 .lineLimit(1)
 
             if let score {
@@ -179,12 +183,12 @@ struct GameDetailView: View {
                     .font(typography.score(size: 22, weight: .bold))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .foregroundStyle(isEmphasized ? .primary : .secondary)
+                    .foregroundStyle(isWinningScore ? palette.winningScoreColor : (isEmphasized ? palette.primaryText : palette.secondaryText))
                     .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84), value: score)
             } else {
                 Text(isHome ? l10n.t("HOME", "主队") : l10n.t("AWAY", "客队"))
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(palette.tertiaryText)
             }
         }
         .frame(maxWidth: .infinity)
