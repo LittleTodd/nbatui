@@ -3,9 +3,16 @@ import SwiftUI
 
 struct SettingsPanelView: View {
     @Bindable var model: MenubarModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var draftRepoPath: String = ""
 
     private var l10n: L10n { L10n(model.appLanguage) }
+
+    private var cardSurfaceColor: Color {
+        colorScheme == .dark
+            ? Color.black.opacity(0.36)
+            : Color.white.opacity(0.28)
+    }
 
     private var validation: RepoValidation {
         BackendSupervisor.validateRepoPath(draftRepoPath)
@@ -168,14 +175,8 @@ struct SettingsPanelView: View {
             }
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .background(cardBackground)
+        .overlay(cardBorder)
         .onAppear {
             draftRepoPath = model.repoPath
             model.refreshLaunchAtLoginStatus()
@@ -247,6 +248,44 @@ struct SettingsPanelView: View {
         if panel.runModal() == .OK, let url = panel.url {
             draftRepoPath = url.path
             model.updateRepoPath(url.path)
+        }
+    }
+
+    private var cardBackground: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return ZStack {
+            if colorScheme == .light {
+                shape.fill(.ultraThinMaterial)
+            }
+            shape.fill(cardSurfaceColor)
+            if colorScheme == .light {
+                shape.fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.24), Color.white.opacity(0.02)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+        }
+        .clipShape(shape)
+    }
+
+    private var cardBorder: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return Group {
+            if colorScheme == .light {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.65), Color.primary.opacity(0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+            } else {
+                shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            }
         }
     }
 }
