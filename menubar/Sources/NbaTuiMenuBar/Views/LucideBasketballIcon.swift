@@ -158,6 +158,40 @@ enum LucideBasketballGlyph {
         return image
     }
 
+    @MainActor
+    static func minimalTemplateNSImage(size: CGFloat = 16, strokeWidth: CGFloat = 1.55) -> NSImage {
+        let cacheKey = "minimal:\(Int((size * 10).rounded())):\(Int((strokeWidth * 100).rounded()))"
+        if let cached = cachedTemplateImages[cacheKey] {
+            return cached
+        }
+
+        let imageSize = NSSize(width: size, height: size)
+        let image = NSImage(size: imageSize, flipped: true) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else {
+                return false
+            }
+            let side = min(rect.width, rect.height)
+            guard side > 0 else {
+                return false
+            }
+            let scale = side / viewBoxSize
+            let fullPath = makeCGPath(in: rect)
+
+            context.saveGState()
+            context.addPath(fullPath)
+            context.setStrokeColor(CGColor(gray: 0, alpha: 0.92))
+            context.setLineWidth(strokeWidth * scale)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.strokePath()
+            context.restoreGState()
+            return true
+        }
+        image.isTemplate = true
+        cachedTemplateImages[cacheKey] = image
+        return image
+    }
+
     private static func addCircularSVGArc(
         to path: CGMutablePath,
         from start: CGPoint,
