@@ -333,78 +333,15 @@ struct SettingsPanelView: View {
     // MARK: - Favourite Team Selector
 
     private var favoriteTeamMenu: some View {
-        Menu {
-            Button {
-                model.favoriteTeamTricode = ""
-            } label: {
-                if model.favoriteTeamTricode.isEmpty {
-                    Label(l10n.t("None (earliest tip-off)", "无（按最早开球）"), systemImage: "checkmark")
-                } else {
-                    Text(l10n.t("None (earliest tip-off)", "无（按最早开球）"))
-                }
-            }
-
-            Divider()
-
-            ForEach(NBATeams.all) { team in
-                Button {
-                    model.favoriteTeamTricode = team.tricode
-                } label: {
-                    if team.tricode.caseInsensitiveCompare(model.favoriteTeamTricode) == .orderedSame {
-                        Label("\(team.fullName) (\(team.tricode))", systemImage: "checkmark")
-                    } else {
-                        Text("\(team.fullName) (\(team.tricode))")
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 8) {
-                if let team = selectedFavoriteTeam {
-                    TeamLogoView(tricode: team.tricode, size: 17)
-                    Text(team.fullName)
-                        .font(typography.teamName(size: 12, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(team.tricode)
-                        .font(typography.ui(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule()
-                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
-                        )
-                } else {
-                    Image(systemName: "star")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text(l10n.t("None (earliest tip-off)", "无（按最早开球）"))
-                        .font(typography.ui(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6.5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                    .fill(inputWellFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                    .strokeBorder(inputWellBorder, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+        FavoriteTeamMenuButton(
+            selectedTeam: selectedFavoriteTeam,
+            selectedTricode: model.favoriteTeamTricode,
+            l10n: l10n,
+            typography: typography,
+            colorScheme: colorScheme
+        ) { newTricode in
+            model.favoriteTeamTricode = newTricode
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
     }
 
     // MARK: - Validation Status
@@ -553,5 +490,227 @@ private struct GlassInlinePillButtonBody: View {
             .onHover { hovering in
                 isHovered = hovering
             }
+    }
+}
+
+private struct FavoriteTeamMenuButton: View {
+    let selectedTeam: NBATeam?
+    let selectedTricode: String
+    let l10n: L10n
+    let typography: AppTypography
+    let colorScheme: ColorScheme
+    let onSelect: (String) -> Void
+
+    @State private var anchorView: NSView?
+    @State private var isHovered: Bool = false
+    @State private var isPressed: Bool = false
+
+    private var fillColor: Color {
+        if isPressed {
+            return colorScheme == .dark ? Color.white.opacity(0.18) : Color.primary.opacity(0.12)
+        }
+        if isHovered {
+            return colorScheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.68)
+        }
+        return colorScheme == .dark ? Color.black.opacity(0.26) : Color.white.opacity(0.45)
+    }
+
+    private var borderColor: Color {
+        if isHovered {
+            return colorScheme == .dark ? Color.white.opacity(0.22) : Color.white.opacity(0.85)
+        }
+        return colorScheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.65)
+    }
+
+    var body: some View {
+        Button {
+            presentNativeMenu()
+        } label: {
+            HStack(spacing: 8) {
+                if let team = selectedTeam {
+                    TeamLogoView(tricode: team.tricode, size: 18)
+                    Text(team.fullName)
+                        .font(typography.teamName(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(team.tricode)
+                        .font(typography.ui(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.07))
+                        )
+                } else {
+                    Image(systemName: "star")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(l10n.t("None (earliest tip-off)", "无（按最早开球）"))
+                        .font(typography.ui(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .background(
+                        Circle()
+                            .fill(Color.primary.opacity(isHovered ? (colorScheme == .dark ? 0.14 : 0.09) : (colorScheme == .dark ? 0.08 : 0.05)))
+                    )
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                ZStack {
+                    MenuAnchorAccessor { resolved in
+                        if anchorView !== resolved {
+                            anchorView = resolved
+                        }
+                    }
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(fillColor)
+                }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(isPressed ? 0.99 : 1.0)
+        .animation(.easeInOut(duration: 0.12), value: isHovered)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+    }
+
+    private func presentNativeMenu() {
+        guard let view = anchorView else { return }
+        isPressed = true
+        defer { isPressed = false }
+
+        let proxy = TeamMenuActionProxy(onSelect: onSelect)
+        let menu = NSMenu(title: l10n.t("Favourite Team", "主队"))
+        menu.minimumWidth = max(220, view.bounds.width)
+
+        let noneItem = NSMenuItem(
+            title: l10n.t("None (earliest tip-off)", "无（按最早开球）"),
+            action: #selector(TeamMenuActionProxy.didSelectItem(_:)),
+            keyEquivalent: ""
+        )
+        noneItem.target = proxy
+        noneItem.representedObject = ""
+        noneItem.state = selectedTricode.isEmpty ? .on : .off
+        menu.addItem(noneItem)
+
+        menu.addItem(.separator())
+
+        for team in NBATeams.all {
+            let item = NSMenuItem(
+                title: "\(team.fullName) (\(team.tricode))",
+                action: #selector(TeamMenuActionProxy.didSelectItem(_:)),
+                keyEquivalent: ""
+            )
+            item.target = proxy
+            item.representedObject = team.tricode
+            item.state = team.tricode.caseInsensitiveCompare(selectedTricode) == .orderedSame ? .on : .off
+            item.image = menuLogoImage(for: team.tricode)
+            menu.addItem(item)
+        }
+
+        let anchorY: CGFloat = view.isFlipped ? (view.bounds.maxY + 4) : -4
+        withExtendedLifetime(proxy) {
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchorY), in: view)
+        }
+    }
+
+    private func menuLogoImage(for tricode: String) -> NSImage? {
+        guard let source = TeamLogoCache.image(forTricode: tricode) else { return nil }
+        let srcSize = source.size
+        guard srcSize.width > 0, srcSize.height > 0 else { return nil }
+
+        let targetPt: CGFloat = 16
+        let scale: CGFloat = 2
+        let px = Int((targetPt * scale).rounded())
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: px,
+            pixelsHigh: px,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return nil
+        }
+
+        let pointSize = NSSize(width: targetPt, height: targetPt)
+        rep.size = pointSize
+
+        let fitScale = min(targetPt / srcSize.width, targetPt / srcSize.height)
+        let drawSize = NSSize(width: srcSize.width * fitScale, height: srcSize.height * fitScale)
+        let drawRect = NSRect(
+            x: (targetPt - drawSize.width) / 2,
+            y: (targetPt - drawSize.height) / 2,
+            width: drawSize.width,
+            height: drawSize.height
+        )
+
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .high
+        source.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+
+        let rendered = NSImage(size: pointSize)
+        rendered.addRepresentation(rep)
+        return rendered
+    }
+}
+
+@MainActor
+private final class TeamMenuActionProxy: NSObject {
+    private let onSelect: (String) -> Void
+
+    init(onSelect: @escaping (String) -> Void) {
+        self.onSelect = onSelect
+    }
+
+    @objc func didSelectItem(_ sender: NSMenuItem) {
+        guard let tricode = sender.representedObject as? String else { return }
+        onSelect(tricode)
+    }
+}
+
+private struct MenuAnchorAccessor: NSViewRepresentable {
+    let onResolve: (NSView) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        Task { @MainActor [weak view] in
+            if let view {
+                onResolve(view)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        Task { @MainActor [weak nsView] in
+            if let nsView {
+                onResolve(nsView)
+            }
+        }
     }
 }
