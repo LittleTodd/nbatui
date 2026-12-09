@@ -438,6 +438,7 @@ def get_cached_schedule_fallback(date: str) -> Optional[List[Dict[str, Any]]]:
 # ==================== STANDINGS CACHE ====================
 
 STANDINGS_CACHE_TTL_HOURS = 6  # Refresh standings cache every 6 hours
+STANDINGS_FORCE_COOLDOWN_SECONDS = 45  # Protect NBA API from rapid force-refresh clicks
 
 
 def cache_standings(data: List[Dict[str, Any]]) -> None:
@@ -461,10 +462,10 @@ def cache_standings(data: List[Dict[str, Any]]) -> None:
         print(f"[Cache] Warning in cache_standings: {e}", flush=True)
 
 
-def get_cached_standings() -> Optional[List[Dict[str, Any]]]:
+def get_cached_standings_with_age() -> Optional[tuple[List[Dict[str, Any]], float]]:
     """
-    Get cached standings data.
-    Returns None if not cached or if cache is stale (>6h old).
+    Get cached standings data along with its cache age in seconds.
+    Returns None if no cached row exists.
     """
     try:
         with get_db() as conn:
@@ -475,14 +476,26 @@ def get_cached_standings() -> Optional[List[Dict[str, Any]]]:
             row = cursor.fetchone()
             if row:
                 cached_at = datetime.fromisoformat(row[1])
-                # Check if cache is stale
-                if datetime.now() - cached_at > timedelta(hours=STANDINGS_CACHE_TTL_HOURS):
-                    return None  # Cache expired, need fresh data
-                return json.loads(row[0])
+                age_seconds = max(0.0, (datetime.now() - cached_at).total_seconds())
+                return json.loads(row[0]), age_seconds
             return None
     except Exception as e:
-        print(f"[Cache] Warning in get_cached_standings: {e}", flush=True)
+        print(f"[Cache] Warning in get_cached_standings_with_age: {e}", flush=True)
         return None
+
+
+def get_cached_standings() -> Optional[List[Dict[str, Any]]]:
+    """
+    Get cached standings data.
+    Returns None if not cached or if cache is stale (>6h old).
+    """
+    cached = get_cached_standings_with_age()
+    if cached is None:
+        return None
+    data, age_seconds = cached
+    if age_seconds > STANDINGS_CACHE_TTL_HOURS * 3600:
+        return None  # Cache expired, need fresh data
+    return data
 
 
 def get_cached_standings_fallback() -> Optional[List[Dict[str, Any]]]:

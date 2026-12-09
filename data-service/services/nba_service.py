@@ -568,16 +568,24 @@ class NBAService:
         except Exception:
             return None
 
-    def get_standings(self) -> list[dict[str, Any]]:
+    def get_standings(self, force: bool = False) -> list[dict[str, Any]]:
         """
         Get current league standings with caching.
-        Uses 6-hour cache TTL and falls back to stale cache if API fails.
+        Uses 6-hour cache TTL by default. When ``force=True``, bypasses the 6-hour
+        cache (subject to a short cooldown window to avoid upstream rate limiting)
+        and safely falls back to stale cache if the NBA API fails.
         """
-        # Check cache first
-        cached = cache_service.get_cached_standings()
-        if cached is not None:
-            return cached
-        
+        if not force:
+            cached = cache_service.get_cached_standings()
+            if cached is not None:
+                return cached
+        else:
+            cached_with_age = cache_service.get_cached_standings_with_age()
+            if cached_with_age is not None:
+                data, age_seconds = cached_with_age
+                if age_seconds < cache_service.STANDINGS_FORCE_COOLDOWN_SECONDS:
+                    return data
+
         try:
             ls = leaguestandings.LeagueStandings()
             data = ls.get_dict()
@@ -595,9 +603,10 @@ class NBAService:
                 # Cache the successful result
                 if standings:
                     cache_service.cache_standings(standings)
-                
-                return standings
-            return []
+                    return standings
+
+            fallback = cache_service.get_cached_standings_fallback()
+            return fallback if fallback else []
         except Exception as e:
             # API failed, try stale cache as fallback
             print(f"[Standings] API failed: {e}, trying fallback cache", flush=True)

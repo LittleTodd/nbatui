@@ -57,10 +57,10 @@ def get_all_teams():
 
 
 @router.get("/standings")
-def get_standings():
-    """Get current league standings"""
+def get_standings(force: bool = False):
+    """Get current league standings. Pass force=true to bypass the 6-hour cache."""
     try:
-        data = nba_service.get_standings()
+        data = nba_service.get_standings(force=force)
         return {"standings": data, "count": len(data)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
