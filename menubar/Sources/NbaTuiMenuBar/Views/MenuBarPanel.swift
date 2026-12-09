@@ -475,36 +475,54 @@ struct MenuBarPanel: View {
     }
 
     private var emptyStateCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(emptyStateTitle)
-                .font(.subheadline.weight(.semibold))
-            Text(emptyStateSubtitle)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            if !model.backendState.isRunning {
+        Group {
+            if model.backendState.isRunning {
                 HStack(spacing: 8) {
-                    Button(l10n.t("Retry", "重试")) {
-                        Task {
-                            await model.refresh()
-                            if !model.isViewingToday {
-                                model.selectDate(model.selectedDate)
+                    LucideBasketballIcon()
+                        .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(.secondary.opacity(0.65))
+                        .frame(width: 15, height: 15)
+
+                    Text(emptyStateTitle)
+                        .font(typography.ui(size: 12.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 22)
+                .padding(.horizontal, 14)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(emptyStateTitle)
+                        .font(.subheadline.weight(.semibold))
+                    if let subtitle = emptyStateSubtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button(l10n.t("Retry", "重试")) {
+                            Task {
+                                await model.refresh()
+                                if !model.isViewingToday {
+                                    model.selectDate(model.selectedDate)
+                                }
                             }
                         }
-                    }
-                    .controlSize(.small)
-                    .disabled(model.isRefreshing)
+                        .controlSize(.small)
+                        .disabled(model.isRefreshing)
 
-                    Button(l10n.t("Settings", "设置")) {
-                        model.showingSettings = true
+                        Button(l10n.t("Settings", "设置")) {
+                            model.showingSettings = true
+                        }
+                        .controlSize(.small)
                     }
-                    .controlSize(.small)
+                    .padding(.top, 2)
                 }
-                .padding(.top, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(.thinMaterial)
@@ -520,20 +538,18 @@ struct MenuBarPanel: View {
         case .starting, .idle:
             return l10n.t("Starting data service…", "正在启动数据服务…")
         case .running:
-            return model.isViewingToday ? l10n.t("No games today", "今日无比赛") : l10n.t("No games scheduled", "当日无比赛")
+            return model.isViewingToday ? l10n.t("No games today", "今日无比赛") : l10n.t("No games", "当日无比赛")
         case .needsRepoPath, .invalidRepo, .missingVenv, .offline:
             return l10n.t("Backend offline", "后台服务离线")
         }
     }
 
-    private var emptyStateSubtitle: String {
+    private var emptyStateSubtitle: String? {
         switch model.backendState {
         case .starting, .idle:
             return "Waiting for http://127.0.0.1:8765/health"
         case .running:
-            return model.isViewingToday
-                ? "There are no NBA games scheduled for today."
-                : "No NBA games found for \(headerDateText)."
+            return nil
         case .needsRepoPath:
             return "Open Settings and select your nbatui folder."
         case .invalidRepo:
