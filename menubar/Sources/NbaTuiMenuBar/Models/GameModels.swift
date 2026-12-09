@@ -40,6 +40,7 @@ struct Game: Codable, Sendable, Equatable, Identifiable {
     let period: Int
     let gameClock: String
     let gameTimeUTC: String?
+    let gameDateET: String?
     let localDate: String?
     let homeTeam: GameTeam
     let awayTeam: GameTeam
@@ -64,6 +65,7 @@ struct Game: Codable, Sendable, Equatable, Identifiable {
         period: Int = 0,
         gameClock: String = "",
         gameTimeUTC: String? = nil,
+        gameDateET: String? = nil,
         localDate: String? = nil,
         homeTeam: GameTeam,
         awayTeam: GameTeam
@@ -74,6 +76,7 @@ struct Game: Codable, Sendable, Equatable, Identifiable {
         self.period = period
         self.gameClock = gameClock
         self.gameTimeUTC = gameTimeUTC
+        self.gameDateET = gameDateET
         self.localDate = localDate
         self.homeTeam = homeTeam
         self.awayTeam = awayTeam
@@ -87,6 +90,7 @@ struct Game: Codable, Sendable, Equatable, Identifiable {
         self.period = try container.decodeIfPresent(Int.self, forKey: .period) ?? 0
         self.gameClock = try container.decodeIfPresent(String.self, forKey: .gameClock) ?? ""
         self.gameTimeUTC = try container.decodeIfPresent(String.self, forKey: .gameTimeUTC)
+        self.gameDateET = try container.decodeIfPresent(String.self, forKey: .gameDateET)
         self.localDate = try container.decodeIfPresent(String.self, forKey: .localDate)
         self.homeTeam = try container.decode(GameTeam.self, forKey: .homeTeam)
         self.awayTeam = try container.decode(GameTeam.self, forKey: .awayTeam)

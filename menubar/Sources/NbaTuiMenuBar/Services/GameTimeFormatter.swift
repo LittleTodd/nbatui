@@ -181,20 +181,25 @@ private final class GameTimeFormatterCache: @unchecked Sendable {
 }
 
 enum GameTimeFormatter {
-    /// Resolves the tip-off instant for a game using `gameTimeUTC` (ignoring placeholder
-    /// midnight timestamps like `T00:00:00`) or by parsing `"h:mm a ET"` from `gameStatusText`
-    /// in `America/New_York` anchored to `localDate` (or the `gameTimeUTC` date prefix).
+    /// Resolves the tip-off instant for a game using `gameTimeUTC` (only skipping unzoned
+    /// midnight date placeholders or TBD placeholders) or by parsing `"h:mm a ET"` from
+    /// `gameStatusText` in `America/New_York` anchored to `gameDateET` (falling back to
+    /// `localDate` or the `gameTimeUTC` date prefix).
     static func tipOffDate(for game: Game) -> Date? {
-        let key = "\(game.gameTimeUTC ?? "")|\(game.localDate ?? "")|\(game.gameStatusText)"
+        let key = "\(game.gameTimeUTC ?? "")|\(game.gameDateET ?? "")|\(game.localDate ?? "")|\(game.gameStatusText)"
         return GameTimeFormatterCache.shared.cachedTipOffDate(key: key) {
             if let utcString = game.gameTimeUTC?.trimmingCharacters(in: .whitespacesAndNewlines),
                !utcString.isEmpty,
-               !isMidnightDatePlaceholder(utcString),
+               !isMidnightDatePlaceholder(utcString, statusText: game.gameStatusText),
                let parsedUTC = parseISO8601UTC(utcString) {
                 return parsedUTC
             }
 
             let anchorDate: String? = {
+                if let etDate = game.gameDateET?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   etDate.count >= 10 {
+                    return String(etDate.prefix(10))
+                }
                 if let local = game.localDate?.trimmingCharacters(in: .whitespacesAndNewlines),
                    local.count >= 10 {
                     return String(local.prefix(10))
@@ -227,8 +232,18 @@ enum GameTimeFormatter {
         return GameTimeFormatterCache.shared.parseETTime(trimmedStatus, anchoredToDate: dateString)
     }
 
-    private static func isMidnightDatePlaceholder(_ utcString: String) -> Bool {
-        utcString.hasSuffix("T00:00:00") || utcString.hasSuffix("T00:00:00Z")
+    private static func isMidnightDatePlaceholder(_ utcString: String, statusText: String) -> Bool {
+        // Bare midnight without a timezone suffix (e.g. "2026-12-10T00:00:00") is a date-only placeholder.
+        if utcString.hasSuffix("T00:00:00") {
+            return true
+        }
+        // Note: "T00:00:00Z" is a valid 7:00 PM EST tip-off (9:00 AM JST / 8:00 AM CST).
+        // Only treat it as a placeholder when the status text indicates the time is TBD/unset.
+        if utcString.hasSuffix("T00:00:00Z") {
+            let trimmed = statusText.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty || trimmed.localizedCaseInsensitiveContains("tbd")
+        }
+        return false
     }
 
     private static func parseISO8601UTC(_ utcString: String) -> Date? {
