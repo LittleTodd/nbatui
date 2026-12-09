@@ -67,8 +67,9 @@ final class NbaDataClient: Sendable {
         return try await get(path: "/games/\(encodedId)/boxscore", timeout: timeout)
     }
 
-    func fetchStandings(timeout: TimeInterval = 15.0) async throws -> [StandingEntry] {
-        let decoded: StandingsResponse = try await get(path: "/games/standings", timeout: timeout)
+    func fetchStandings(force: Bool = false, timeout: TimeInterval = 15.0) async throws -> [StandingEntry] {
+        let path = force ? "/games/standings?force=true" : "/games/standings"
+        let decoded: StandingsResponse = try await get(path: path, timeout: timeout)
         return decoded.standings
     }
 

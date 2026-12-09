@@ -27,6 +27,8 @@ final class MenubarModel {
         static let compactTickerEnabled = "compactTickerEnabled"
         static let appLanguage = AppLanguage.defaultsKey
         static let fontTheme = AppFontTheme.defaultsKey
+        static let standingsSyncedDate = "standingsSyncedDate"
+        static let standingsSyncedFinalIds = "standingsSyncedFinalIds"
     }
 
     var appLanguage: AppLanguage {
@@ -108,6 +110,10 @@ final class MenubarModel {
     private var prefetchTask: Task<Void, Never>?
     private var detailPollingTask: Task<Void, Never>?
     private var standingsFetchTask: Task<Void, Never>?
+    private var standingsFetchIsForced: Bool = false
+    private var postGameStandingsRefreshTask: Task<Void, Never>?
+    private var knownFinalGamesDate: String = ""
+    private var knownTodayFinalGameIds: Set<String> = []
     private var dateLoadSequence: Int = 0
     private var cachedGamesByDate: [String: [Game]] = [:]
     private var cachedDateOrder: [String] = []
@@ -139,6 +145,11 @@ final class MenubarModel {
         let defaults = UserDefaults.standard
         self.favoriteTeamTricode = defaults.string(forKey: DefaultsKey.favoriteTeamTricode) ?? ""
         self.compactTickerEnabled = defaults.bool(forKey: DefaultsKey.compactTickerEnabled)
+        let storedSyncedDate = defaults.string(forKey: DefaultsKey.standingsSyncedDate) ?? ""
+        if storedSyncedDate == todayStr {
+            self.knownFinalGamesDate = storedSyncedDate
+            self.knownTodayFinalGameIds = Set(defaults.stringArray(forKey: DefaultsKey.standingsSyncedFinalIds) ?? [])
+        }
 
         let storedPath = defaults.string(forKey: DefaultsKey.repoPath) ?? ""
         if !storedPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -688,22 +699,29 @@ final class MenubarModel {
         }
 
         if let existingTask = standingsFetchTask {
-            await existingTask.value
-            if showLoadingOnDetail {
-                isLoadingDetail = false
+            if !force || standingsFetchIsForced {
+                await existingTask.value
+                if showLoadingOnDetail {
+                    isLoadingDetail = false
+                }
+                return
             }
-            return
+            existingTask.cancel()
+            await existingTask.value
         }
 
+        standingsFetchIsForced = force
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let entries = try await self.dataClient.fetchStandings()
+                let entries = try await self.dataClient.fetchStandings(force: force)
                 guard !Task.isCancelled else { return }
-                self.standingsByTeamId = Dictionary(
-                    entries.map { ($0.teamId, $0) },
-                    uniquingKeysWith: { _, latest in latest }
-                )
+                if !entries.isEmpty || self.standingsByTeamId.isEmpty {
+                    self.standingsByTeamId = Dictionary(
+                        entries.map { ($0.teamId, $0) },
+                        uniquingKeysWith: { _, latest in latest }
+                    )
+                }
                 self.hasLoadedStandings = true
                 if showLoadingOnDetail {
                     self.detailError = nil
@@ -722,6 +740,38 @@ final class MenubarModel {
         standingsFetchTask = task
         await task.value
         standingsFetchTask = nil
+        standingsFetchIsForced = false
+    }
+
+    private func trackFinalGamesForStandingsRefresh(_ fetchedToday: [Game]) {
+        let currentFinalIds = Set(fetchedToday.filter(\.isFinal).map(\.gameId))
+        let defaults = UserDefaults.standard
+
+        if knownFinalGamesDate != todayDateString {
+            knownFinalGamesDate = todayDateString
+            knownTodayFinalGameIds = currentFinalIds
+            defaults.set(todayDateString, forKey: DefaultsKey.standingsSyncedDate)
+            defaults.set(Array(currentFinalIds), forKey: DefaultsKey.standingsSyncedFinalIds)
+            return
+        }
+
+        let newlyFinished = currentFinalIds.subtracting(knownTodayFinalGameIds)
+        guard !newlyFinished.isEmpty else { return }
+
+        knownTodayFinalGameIds.formUnion(newlyFinished)
+        defaults.set(todayDateString, forKey: DefaultsKey.standingsSyncedDate)
+        defaults.set(Array(knownTodayFinalGameIds), forKey: DefaultsKey.standingsSyncedFinalIds)
+        schedulePostGameStandingsRefresh()
+    }
+
+    private func schedulePostGameStandingsRefresh() {
+        postGameStandingsRefreshTask?.cancel()
+        postGameStandingsRefreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(15 * 60))
+            guard !Task.isCancelled, let self else { return }
+            guard self.backendState.isRunning else { return }
+            await self.loadStandingsIfNeeded(force: true)
+        }
     }
 
     private func syncSelectedDetailGame(from updatedGames: [Game]) {
@@ -804,6 +854,7 @@ final class MenubarModel {
             }
             cacheGames(fetchedToday, forDate: todayDateString)
             updateIconFillProgress()
+            trackFinalGamesForStandingsRefresh(fetchedToday)
 
             if let pinnedGameId, !fetchedToday.contains(where: { $0.gameId == pinnedGameId }) {
                 self.pinnedGameId = nil
@@ -1016,6 +1067,8 @@ final class MenubarModel {
         detailPollingTask = nil
         standingsFetchTask?.cancel()
         standingsFetchTask = nil
+        postGameStandingsRefreshTask?.cancel()
+        postGameStandingsRefreshTask = nil
 
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
