@@ -29,11 +29,54 @@ struct GameRowView: View {
         game.isFinal && game.homeTeam.score > game.awayTeam.score
     }
 
-    private var hasStatusBadge: Bool {
-        if game.isScheduled || game.isLive {
-            return true
+    private var livePeriodAndClock: (period: String, clock: String?) {
+        let clock = game.gameClock.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawStatus = game.gameStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if rawStatus.localizedCaseInsensitiveContains("half") {
+            return ("HALF", nil)
         }
-        return MenubarModel.finalStatusText(for: game).caseInsensitiveCompare("Final") != .orderedSame
+
+        if game.period > 0 {
+            let periodLabel: String
+            if game.period <= 4 {
+                periodLabel = "Q\(game.period)"
+            } else if game.period == 5 {
+                periodLabel = "OT"
+            } else {
+                periodLabel = "OT\(game.period - 4)"
+            }
+
+            let isZeroOrEmpty = clock.isEmpty || clock == "0:00" || clock == "00:00"
+            if isZeroOrEmpty {
+                if rawStatus.localizedCaseInsensitiveContains("end") {
+                    return ("END", periodLabel)
+                }
+                return (periodLabel, nil)
+            }
+            return (periodLabel, clock)
+        }
+
+        return (rawStatus.isEmpty ? "LIVE" : rawStatus, nil)
+    }
+
+    private var finalExtraLabel: String? {
+        guard game.isFinal else { return nil }
+        if game.period > 4 {
+            let otCount = game.period - 4
+            return otCount == 1 ? "OT" : "\(otCount)OT"
+        }
+        let raw = MenubarModel.finalStatusText(for: game)
+        guard raw.caseInsensitiveCompare("Final") != .orderedSame else {
+            return nil
+        }
+        return raw.replacingOccurrences(of: "Final/", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "Final", with: "", options: .caseInsensitive)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var showsStatusColumn: Bool {
+        game.isLive || game.isScheduled || finalExtraLabel != nil
     }
 
     private var showsPinButton: Bool {
@@ -92,44 +135,42 @@ struct GameRowView: View {
     var body: some View {
         let cardShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
 
-        VStack(alignment: .leading, spacing: isCompact ? 4 : 5) {
-            if hasStatusBadge {
-                HStack(spacing: 4) {
-                    statusBadge
-                    Spacer(minLength: 4)
-                    if showsPinButton {
-                        pinButton
-                            .transition(.opacity)
-                    }
-                }
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: isCompact ? 3 : 4) {
+                teamLine(
+                    team: game.awayTeam,
+                    isHome: false,
+                    isEmphasized: !game.isFinal || awayWon,
+                    score: game.isScheduled ? nil : game.awayTeam.score
+                )
+                teamLine(
+                    team: game.homeTeam,
+                    isHome: true,
+                    isEmphasized: !game.isFinal || homeWon,
+                    score: game.isScheduled ? nil : game.homeTeam.score
+                )
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 4) {
-                VStack(alignment: .leading, spacing: isCompact ? 3 : 4) {
-                    teamLine(
-                        team: game.awayTeam,
-                        isHome: false,
-                        isEmphasized: !game.isFinal || awayWon,
-                        score: game.isScheduled ? nil : game.awayTeam.score
-                    )
-                    teamLine(
-                        team: game.homeTeam,
-                        isHome: true,
-                        isEmphasized: !game.isFinal || homeWon,
-                        score: game.isScheduled ? nil : game.homeTeam.score
-                    )
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if showsStatusColumn {
+                Rectangle()
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.primary.opacity(0.10))
+                    .frame(width: 1, height: isCompact ? 26 : 30)
 
-                if !hasStatusBadge && showsPinButton {
-                    pinButton
-                        .transition(.opacity)
-                }
+                statusColumn
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .frame(maxWidth: .infinity, minHeight: isCompact ? 38 : 40, alignment: .center)
         .padding(.horizontal, 10)
         .padding(.vertical, isCompact ? 6 : 8)
+        .overlay(alignment: .topTrailing) {
+            if showsPinButton {
+                pinButton
+                    .padding(.top, 4)
+                    .padding(.trailing, 4)
+                    .transition(.opacity)
+            }
+        }
         .background(
             ZStack {
                 if colorScheme == .light {
@@ -345,10 +386,27 @@ struct GameRowView: View {
         if let onTogglePin {
             Button(action: onTogglePin) {
                 Image(systemName: isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.85))
-                    .frame(width: 16, height: 16, alignment: .center)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.9))
+                    .frame(width: 18, height: 18, alignment: .center)
+                    .background(
+                        Circle()
+                            .fill(
+                                colorScheme == .dark
+                                    ? Color.black.opacity(0.55)
+                                    : Color.white.opacity(0.82)
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        colorScheme == .dark
+                                            ? Color.white.opacity(0.14)
+                                            : Color.primary.opacity(0.10),
+                                        lineWidth: 0.75
+                                    )
+                            )
+                    )
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .help(isPinned ? "Unpin from menu bar" : "Pin to menu bar")
@@ -356,75 +414,62 @@ struct GameRowView: View {
     }
 
     @ViewBuilder
-    private var statusBadge: some View {
-        if game.isScheduled {
-            HStack(spacing: 5) {
+    private var statusColumn: some View {
+        if game.isLive {
+            let info = livePeriodAndClock
+            VStack(spacing: 2) {
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 4.5, height: 4.5)
+                        .opacity(isLivePulsing ? 0.35 : 1.0)
+                        .onAppear {
+                            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                                isLivePulsing = true
+                            }
+                        }
+                        .onDisappear {
+                            isLivePulsing = false
+                        }
+
+                    Text(info.period)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.red.opacity(colorScheme == .dark ? 0.95 : 0.85))
+                        .lineLimit(1)
+                }
+
+                if let clock = info.clock {
+                    Text(clock)
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.80) : Color.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(minWidth: 34, alignment: .center)
+        } else if game.isScheduled {
+            VStack(alignment: .trailing, spacing: 2) {
                 Text(GameTimeFormatter.formattedScheduledTime(for: game))
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(colorScheme == .dark ? Color.black.opacity(0.42) : Color.primary.opacity(0.06))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : .clear, lineWidth: 0.75)
-                            )
-                    )
+                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.primary.opacity(0.75))
+                    .lineLimit(1)
 
                 if let countdown = GameTimeFormatter.tipOffCountdown(for: game) {
                     Text(countdown)
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 9.5, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                 }
             }
-        } else if game.isLive {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 5, height: 5)
-                    .opacity(isLivePulsing ? 0.35 : 1.0)
-                    .onAppear {
-                        withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                            isLivePulsing = true
-                        }
-                    }
-                    .onDisappear {
-                        isLivePulsing = false
-                    }
-                Text(MenubarModel.liveStatusText(for: game))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.red.opacity(colorScheme == .dark ? 0.22 : 0.12))
-            )
-        } else {
-            let finalText = MenubarModel.finalStatusText(for: game)
-            if finalText.caseInsensitiveCompare("Final") != .orderedSame {
-                Text(finalText)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(colorScheme == .dark ? Color.black.opacity(0.42) : Color.primary.opacity(0.06))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : .clear, lineWidth: 0.75)
-                            )
-                    )
-            }
+            .frame(minWidth: 44, alignment: .trailing)
+        } else if let extra = finalExtraLabel, !extra.isEmpty {
+            Text(extra)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.72) : Color.secondary)
+                .lineLimit(1)
+                .frame(minWidth: 24, alignment: .center)
         }
     }
 }

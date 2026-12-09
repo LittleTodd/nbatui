@@ -406,23 +406,21 @@ struct MenuBarPanel: View {
 
     private var estimatedGamesContentHeight: CGFloat {
         let isCompact = model.games.count >= 14
-        let regularRowHeight: CGFloat = isCompact ? 50 : 56
-        let badgedRowHeight: CGFloat = isCompact ? 68 : 74
+        let rowHeight: CGFloat = isCompact ? 50 : 56
         let headerHeight: CGFloat = 18
         let sectionSpacing: CGFloat = 8
         let gridSpacing: CGFloat = 8
 
-        func sectionHeight(count: Int, hasBadges: Bool) -> CGFloat {
+        func sectionHeight(count: Int) -> CGFloat {
             guard count > 0 else { return 0 }
             let rows = (count + 1) / 2
-            let rowHeight = hasBadges ? badgedRowHeight : regularRowHeight
             return headerHeight + 6 + CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * gridSpacing
         }
 
         let heights = [
-            sectionHeight(count: model.liveGames.count, hasBadges: true),
-            sectionHeight(count: model.scheduledGames.count, hasBadges: true),
-            sectionHeight(count: model.finalGames.count, hasBadges: false)
+            sectionHeight(count: model.liveGames.count),
+            sectionHeight(count: model.scheduledGames.count),
+            sectionHeight(count: model.finalGames.count)
         ].filter { $0 > 0 }
 
         guard !heights.isEmpty else { return 0 }
