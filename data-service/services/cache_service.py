@@ -349,6 +349,20 @@ def get_cached_playbyplay(game_id: str) -> Optional[Dict[str, Any]]:
 # ==================== SCHEDULE CACHE (Future Games) ====================
 
 SCHEDULE_CACHE_TTL_HOURS = 48  # Refresh schedule cache every 48 hours
+TBD_SCHEDULE_CACHE_TTL_HOURS = 1  # Refresh sooner when matchups have TBD/unassigned teams
+
+
+def _has_tbd_team(games: List[Dict[str, Any]]) -> bool:
+    """Return True if any game has an unassigned/TBD team (e.g. NBA Cup knockout / Play-In)."""
+    for g in games:
+        for side in ("homeTeam", "awayTeam"):
+            team = g.get(side) or {}
+            team_id = team.get("teamId")
+            team_name = (team.get("teamName") or "").strip()
+            team_tricode = (team.get("teamTricode") or "").strip()
+            if not team_id or (not team_name and not team_tricode) or team_name.upper() == "TBD":
+                return True
+    return False
 
 
 def cache_schedule(date: str, games: List[Dict[str, Any]]) -> None:
@@ -373,7 +387,7 @@ def cache_schedule(date: str, games: List[Dict[str, Any]]) -> None:
 def get_cached_schedule(date: str) -> Optional[List[Dict[str, Any]]]:
     """
     Get cached schedule for a future date.
-    Returns None if not cached or if cache is stale (>24h old).
+    Returns None if not cached or if cache is stale (>48h old, or >1h old when TBD teams exist).
     Also returns None if it's a past date with only scheduled games (stale data).
     """
     try:
@@ -386,11 +400,16 @@ def get_cached_schedule(date: str) -> Optional[List[Dict[str, Any]]]:
             
             if row:
                 cached_at = datetime.fromisoformat(row[1])
-                # Check if cache is stale by TTL
-                if datetime.now() - cached_at > timedelta(hours=SCHEDULE_CACHE_TTL_HOURS):
-                    return None  # Cache expired, need fresh data
-                
                 games = json.loads(row[0])
+
+                ttl_hours = (
+                    TBD_SCHEDULE_CACHE_TTL_HOURS
+                    if _has_tbd_team(games)
+                    else SCHEDULE_CACHE_TTL_HOURS
+                )
+                # Check if cache is stale by TTL
+                if datetime.now() - cached_at > timedelta(hours=ttl_hours):
+                    return None  # Cache expired, need fresh data
                 
                 # Check for stale scheduled data: past date with all games still "scheduled"
                 from .timezone_utils import get_local_today

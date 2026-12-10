@@ -544,7 +544,10 @@ struct GameRowView: View {
         if !team.teamCity.isEmpty {
             return team.teamCity
         }
-        return team.teamTricode
+        if !team.teamTricode.isEmpty {
+            return team.teamTricode
+        }
+        return language == .zh ? "待定" : "TBD"
     }
 
     private func teamLine(
