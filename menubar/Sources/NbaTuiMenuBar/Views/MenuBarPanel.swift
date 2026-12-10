@@ -467,63 +467,53 @@ struct MenuBarPanel: View {
         )
     }
 
+    @ViewBuilder
     private var emptyStateCard: some View {
-        Group {
-            if model.backendState.isRunning {
-                HStack(spacing: 8) {
-                    LucideBasketballIcon()
-                        .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                        .foregroundStyle(.secondary.opacity(0.65))
-                        .frame(width: 15, height: 15)
-
-                    Text(emptyStateTitle)
-                        .font(typography.ui(size: 12.5, weight: .medium))
+        if model.backendState.isRunning {
+            EmptyCourtOffDayView(
+                fontTheme: model.fontTheme,
+                language: model.appLanguage
+            )
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(emptyStateTitle)
+                    .font(.subheadline.weight(.semibold))
+                if let subtitle = emptyStateSubtitle {
+                    Text(subtitle)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 22)
-                .padding(.horizontal, 14)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(emptyStateTitle)
-                        .font(.subheadline.weight(.semibold))
-                    if let subtitle = emptyStateSubtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
 
-                    HStack(spacing: 8) {
-                        Button(l10n.t("Retry", "重试")) {
-                            Task {
-                                await model.refresh()
-                                if !model.isViewingToday {
-                                    model.selectDate(model.selectedDate)
-                                }
+                HStack(spacing: 8) {
+                    Button(l10n.t("Retry", "重试")) {
+                        Task {
+                            await model.refresh()
+                            if !model.isViewingToday {
+                                model.selectDate(model.selectedDate)
                             }
                         }
-                        .controlSize(.small)
-                        .disabled(model.isRefreshing)
-
-                        Button(l10n.t("Settings", "设置")) {
-                            model.showingSettings = true
-                        }
-                        .controlSize(.small)
                     }
-                    .padding(.top, 2)
+                    .controlSize(.small)
+                    .disabled(model.isRefreshing)
+
+                    Button(l10n.t("Settings", "设置")) {
+                        model.showingSettings = true
+                    }
+                    .controlSize(.small)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
+                .padding(.top, 2)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.thinMaterial)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+            )
         }
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.thinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-        )
     }
 
     private var emptyStateTitle: String {

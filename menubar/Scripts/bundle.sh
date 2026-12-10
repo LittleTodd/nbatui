@@ -51,6 +51,11 @@ if [[ -d "$FONTS_DIR" ]]; then
     cp -R "$FONTS_DIR" "$RESOURCES_DIR/Fonts"
 fi
 
+IMAGES_DIR="$ROOT_DIR/Sources/NbaTuiMenuBar/Resources/Images"
+if [[ -d "$IMAGES_DIR" ]]; then
+    cp -R "$IMAGES_DIR" "$RESOURCES_DIR/Images"
+fi
+
 SIGN_ID="${SIGN_IDENTITY:--}"
 codesign --force --sign "$SIGN_ID" "$APP_BUNDLE"
 
