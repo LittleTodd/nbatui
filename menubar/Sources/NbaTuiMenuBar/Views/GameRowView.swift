@@ -23,6 +23,9 @@ struct GameRowView: View {
     @State private var isTapped: Bool = false
     @State private var awayScoreFlashing: Bool = false
     @State private var homeScoreFlashing: Bool = false
+    @State private var awayScoreDeltaEvent: ScoreDeltaEvent? = nil
+    @State private var homeScoreDeltaEvent: ScoreDeltaEvent? = nil
+    @State private var scoreDeltaCounter: Int = 0
 
     private var awayWon: Bool {
         game.isFinal && game.awayTeam.score > game.homeTeam.score
@@ -383,6 +386,7 @@ struct GameRowView: View {
             x: 0,
             y: colorScheme == .dark ? 0 : 2
         )
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.65), value: prismTeamTricode)
         .overlay {
             // Subtle cursor-tracking specular rim refraction
             if !reduceMotion, let norm = normalizedHover {
@@ -456,10 +460,20 @@ struct GameRowView: View {
         .onChange(of: game.awayTeam.score) { oldValue, newValue in
             guard game.isLive, newValue > oldValue, !reduceMotion else { return }
             triggerScoreFlash(isHome: false)
+            let delta = newValue - oldValue
+            if (1...6).contains(delta) {
+                scoreDeltaCounter &+= 1
+                awayScoreDeltaEvent = ScoreDeltaEvent(id: scoreDeltaCounter, delta: delta)
+            }
         }
         .onChange(of: game.homeTeam.score) { oldValue, newValue in
             guard game.isLive, newValue > oldValue, !reduceMotion else { return }
             triggerScoreFlash(isHome: true)
+            let delta = newValue - oldValue
+            if (1...6).contains(delta) {
+                scoreDeltaCounter &+= 1
+                homeScoreDeltaEvent = ScoreDeltaEvent(id: scoreDeltaCounter, delta: delta)
+            }
         }
     }
 
@@ -541,6 +555,14 @@ struct GameRowView: View {
                     .scaleEffect(isFlashing ? 1.12 : 1.0)
                     .frame(minWidth: 26, alignment: .trailing)
                     .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: score)
+                    .overlay(alignment: .topTrailing) {
+                        FloatingScoreDeltaBadge(
+                            event: isHome ? homeScoreDeltaEvent : awayScoreDeltaEvent,
+                            fontSize: 9.5,
+                            riseDistance: 12
+                        )
+                        .offset(x: 2, y: -9)
+                    }
             }
         }
     }
@@ -819,5 +841,66 @@ private struct HalftimeMarqueeBar: View {
                     textWidth = measured
                 }
             }
+    }
+}
+
+// MARK: - Live Score Floating Delta Badge
+
+struct ScoreDeltaEvent: Equatable {
+    let id: Int
+    let delta: Int
+}
+
+struct FloatingScoreDeltaBadge: View {
+    let event: ScoreDeltaEvent?
+    var fontSize: CGFloat = 9.5
+    var riseDistance: CGFloat = 12
+
+    @State private var displayedDelta: Int? = nil
+    @State private var progress: CGFloat = 0
+    @State private var opacity: Double = 0
+    @State private var animationTask: Task<Void, Never>? = nil
+
+    var body: some View {
+        Group {
+            if let delta = displayedDelta {
+                Text("+\(delta)")
+                    .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.orange)
+                    .shadow(color: Color.black.opacity(0.35), radius: 2, x: 0, y: 1)
+                    .fixedSize()
+                    .scaleEffect(0.82 + 0.18 * min(1.0, progress * 2.2))
+                    .offset(y: -riseDistance * progress)
+                    .opacity(opacity)
+            }
+        }
+        .allowsHitTesting(false)
+        .onChange(of: event) { _, newEvent in
+            animationTask?.cancel()
+            guard let newEvent else { return }
+            displayedDelta = newEvent.delta
+            progress = 0
+            opacity = 0
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
+                progress = 0.45
+                opacity = 1.0
+            }
+            animationTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.58)) {
+                    progress = 1.0
+                    opacity = 0.0
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+                displayedDelta = nil
+            }
+        }
+        .onDisappear {
+            animationTask?.cancel()
+            animationTask = nil
+        }
     }
 }

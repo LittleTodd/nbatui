@@ -17,6 +17,9 @@ struct GameDetailView: View {
     @State private var isLivePulsing: Bool = false
     @State private var statBarsRevealed: Bool = false
     @State private var clashPulseStrength: Double = 0
+    @State private var awayScoreDeltaEvent: ScoreDeltaEvent? = nil
+    @State private var homeScoreDeltaEvent: ScoreDeltaEvent? = nil
+    @State private var scoreDeltaCounter: Int = 0
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
     private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
@@ -193,6 +196,22 @@ struct GameDetailView: View {
                 clashPulseStrength = 0.0
             }
         }
+        .onChange(of: awayScore) { oldValue, newValue in
+            guard current.isLive, !reduceMotion, oldValue > 0 else { return }
+            let delta = newValue - oldValue
+            if (1...6).contains(delta) {
+                scoreDeltaCounter &+= 1
+                awayScoreDeltaEvent = ScoreDeltaEvent(id: scoreDeltaCounter, delta: delta)
+            }
+        }
+        .onChange(of: homeScore) { oldValue, newValue in
+            guard current.isLive, !reduceMotion, oldValue > 0 else { return }
+            let delta = newValue - oldValue
+            if (1...6).contains(delta) {
+                scoreDeltaCounter &+= 1
+                homeScoreDeltaEvent = ScoreDeltaEvent(id: scoreDeltaCounter, delta: delta)
+            }
+        }
     }
 
     private func teamScoreColumn(
@@ -218,6 +237,14 @@ struct GameDetailView: View {
                     .contentTransition(.numericText())
                     .foregroundStyle(isWinningScore ? palette.winningScoreColor : (isEmphasized ? palette.primaryText : palette.secondaryText))
                     .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84), value: score)
+                    .overlay(alignment: .topTrailing) {
+                        FloatingScoreDeltaBadge(
+                            event: isHome ? homeScoreDeltaEvent : awayScoreDeltaEvent,
+                            fontSize: 11,
+                            riseDistance: 16
+                        )
+                        .offset(x: 16, y: -6)
+                    }
             } else {
                 Text(isHome ? l10n.t("HOME", "主队") : l10n.t("AWAY", "客队"))
                     .font(.system(size: 9, weight: .semibold))
