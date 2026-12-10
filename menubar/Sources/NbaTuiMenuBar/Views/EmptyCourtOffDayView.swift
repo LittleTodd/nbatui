@@ -47,8 +47,8 @@ enum SceneAssetCache {
 /// Atmospheric off-day empty court card:
 /// - At rest: serene empty perspective court corner with quiet typography ("Off the clock" / "休赛日").
 /// - On hover: drops a basketball from above the top edge, bouncing with decaying gravity,
-///   contact shadow, squash-and-stretch, and rolling friction until it comes to a natural stop
-///   directly beneath the title. On hover exit, it gently fades back to the empty court.
+///   contact shadow, squash-and-stretch, and gentle wood-floor rolling friction until it rolls
+///   naturally out of the right edge of the card.
 struct EmptyCourtOffDayView: View {
     let fontTheme: AppFontTheme
     let language: AppLanguage
@@ -59,14 +59,10 @@ struct EmptyCourtOffDayView: View {
     private enum DropPhase: Equatable {
         case idle
         case animating(startDate: Date)
-        case resting(x: CGFloat, y: CGFloat, floorY: CGFloat, rotationRadians: Double)
     }
 
     @State private var phase: DropPhase = .idle
-    @State private var isHovering: Bool = false
-    @State private var titleCenterX: CGFloat? = nil
-    @State private var ballVisibility: Double = 1.0
-    @State private var fadeOutTask: Task<Void, Never>? = nil
+    @State private var hasPlayedForHover: Bool = false
 
     private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
     private var typography: AppTypography { AppTypography(theme: fontTheme, language: language) }
@@ -104,19 +100,12 @@ struct EmptyCourtOffDayView: View {
                 HStack {
                     Spacer()
                     offDayTitle
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.frame(in: .named("emptyCourtCard")).midX
-                        } action: { midX in
-                            if abs((titleCenterX ?? 0) - midX) > 0.5 {
-                                titleCenterX = midX
-                            }
-                        }
                         .padding(.trailing, 22)
                         .padding(.bottom, 12)
                 }
                 .allowsHitTesting(false)
 
-                // 4. Hover-triggered physics bouncing basketball settling beneath the title
+                // 4. Hover-triggered physics bouncing basketball rolling off the right edge
                 switch phase {
                 case .idle:
                     EmptyView()
@@ -124,12 +113,10 @@ struct EmptyCourtOffDayView: View {
                 case let .animating(startDate):
                     TimelineView(.animation(paused: false)) { context in
                         let elapsed = max(0, context.date.timeIntervalSince(startDate))
-                        let baseTargetX = titleCenterX ?? (geo.size.width - 68)
                         let state = computeBallPhysics(
                             elapsed: elapsed,
                             cardWidth: geo.size.width,
-                            cardHeight: geo.size.height,
-                            targetStopX: baseTargetX + 14
+                            cardHeight: geo.size.height
                         )
 
                         ballWithShadow(
@@ -144,42 +131,16 @@ struct EmptyCourtOffDayView: View {
                             shadowScaleX: state.shadowScaleX,
                             shadowScaleY: state.shadowScaleY,
                             shadowBlur: state.shadowBlur,
-                            opacity: ballVisibility
+                            opacity: 1.0
                         )
                         .onChange(of: state.isFinished) { _, finished in
                             guard finished else { return }
-                            phase = .resting(
-                                x: state.x,
-                                y: state.y,
-                                floorY: state.floorY,
-                                rotationRadians: state.rotationRadians
-                            )
-                            if !isHovering {
-                                scheduleFadeOutToIdle()
-                            }
+                            phase = .idle
                         }
                     }
                     .allowsHitTesting(false)
-
-                case let .resting(x, y, floorY, rotationRadians):
-                    ballWithShadow(
-                        x: x,
-                        y: y,
-                        floorY: floorY,
-                        diameter: ballDiameter,
-                        rotationRadians: rotationRadians,
-                        squashX: 1.0,
-                        squashY: 1.0,
-                        shadowOpacity: 1.0,
-                        shadowScaleX: 0.88,
-                        shadowScaleY: 0.92,
-                        shadowBlur: 2.2,
-                        opacity: ballVisibility
-                    )
-                    .allowsHitTesting(false)
                 }
             }
-            .coordinateSpace(name: "emptyCourtCard")
             .clipShape(shape)
             .overlay {
                 if colorScheme == .dark {
@@ -199,53 +160,19 @@ struct EmptyCourtOffDayView: View {
         .frame(height: 108)
         .contentShape(shape)
         .onHover { hovering in
-            isHovering = hovering
             if hovering {
-                guard !reduceMotion else { return }
-                fadeOutTask?.cancel()
-                fadeOutTask = nil
-                switch phase {
-                case .idle:
-                    ballVisibility = 1.0
+                guard !reduceMotion, !hasPlayedForHover else { return }
+                hasPlayedForHover = true
+                if case .idle = phase {
                     phase = .animating(startDate: Date())
-                case .animating:
-                    if ballVisibility < 1.0 {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            ballVisibility = 1.0
-                        }
-                    }
-                case .resting:
-                    if ballVisibility < 1.0 {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            ballVisibility = 1.0
-                        }
-                    }
                 }
             } else {
-                if case .resting = phase {
-                    scheduleFadeOutToIdle()
-                }
+                hasPlayedForHover = false
             }
         }
         .onDisappear {
-            fadeOutTask?.cancel()
-            fadeOutTask = nil
             phase = .idle
-            ballVisibility = 1.0
-            isHovering = false
-        }
-    }
-
-    private func scheduleFadeOutToIdle() {
-        fadeOutTask?.cancel()
-        withAnimation(.easeOut(duration: 0.30)) {
-            ballVisibility = 0.0
-        }
-        fadeOutTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(320))
-            guard !Task.isCancelled, !isHovering else { return }
-            phase = .idle
-            ballVisibility = 1.0
+            hasPlayedForHover = false
         }
     }
 
@@ -350,8 +277,7 @@ struct EmptyCourtOffDayView: View {
     private func computeBallPhysics(
         elapsed rawT: Double,
         cardWidth: CGFloat,
-        cardHeight: CGFloat,
-        targetStopX: CGFloat
+        cardHeight: CGFloat
     ) -> BallPhysicsState {
         let diameter = ballDiameter
         let radius = diameter / 2
@@ -378,9 +304,7 @@ struct EmptyCourtOffDayView: View {
             vPrev = vUp
         }
         let rollStartTime = cursor
-        let rollDuration: Double = 1.25
-        let totalDuration = rollStartTime + rollDuration
-        let t = min(rawT, totalDuration)
+        let t = max(0, rawT)
 
         // Compute vertical height above floor & impact squash
         var heightAboveFloor: Double = 0
@@ -411,21 +335,23 @@ struct EmptyCourtOffDayView: View {
             heightAboveFloor = 0
         }
 
-        // Closed-form horizontal kinematics:
-        // Constant air velocity v0 during drop + bounces, then smooth cubic ease-out rolling
-        // deceleration (velocity-matched at rollStartTime, zero jerk at rest) to targetStopX.
-        let clampedTargetX = min(cardWidth - radius - 10, max(startX + 40, targetStopX))
-        let totalDX = Double(clampedTargetX - startX)
-        let airVx = totalDX / (rollStartTime + rollDuration / 3.0)
-        let rollDX = totalDX - airVx * rollStartTime
+        // Natural wood-floor horizontal kinematics:
+        // Steady forward drift during bounces, then gentle rolling friction as the ball
+        // glides past the title and rolls cleanly out of the right edge of the card.
+        let exitX = Double(cardWidth + diameter * 0.9)
+        let airVx = max(105.0, Double(cardWidth) * 0.30)
+        let xAtRollStart = Double(startX) + airVx * rollStartTime
+        let remainingDX = max(1.0, exitX - xAtRollStart)
+        let minExitVx = 48.0
+        let maxSafeDecel = max(0.0, (airVx * airVx - minExitVx * minExitVx) / (2.0 * remainingDX))
+        let rollDecel = min(18.0, maxSafeDecel)
 
         let currentX: Double
         if t <= rollStartTime {
             currentX = Double(startX) + airVx * t
         } else {
-            let u = min(1.0, (t - rollStartTime) / rollDuration)
-            let xAtRollStart = Double(startX) + airVx * rollStartTime
-            currentX = xAtRollStart + rollDX * (1.0 - pow(1.0 - u, 3))
+            let rollT = t - rollStartTime
+            currentX = xAtRollStart + airVx * rollT - 0.5 * rollDecel * rollT * rollT
         }
 
         let distanceTraveled = max(0, currentX - Double(startX))
@@ -440,7 +366,7 @@ struct EmptyCourtOffDayView: View {
         let shadowScaleY = CGFloat(0.92 + heightFactor * 0.35)
         let shadowBlur = CGFloat(2.2 + heightFactor * 6.5)
 
-        let isFinished = rawT >= totalDuration
+        let isFinished = currentX >= exitX
 
         return BallPhysicsState(
             x: CGFloat(currentX),
