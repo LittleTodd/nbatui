@@ -86,7 +86,7 @@ struct GameDetailView: View {
             colorScheme: colorScheme
         )
 
-        let isBoxScore = !game.isScheduled && model.detailBoxScore != nil
+        let isBoxScore = !game.isScheduled && (model.detailBoxScore != nil || model.isLoadingDetail)
         let resolvedHeight: CGFloat = isBoxScore ? 460 : 250
         let scrollBottomPadding: CGFloat = isBoxScore ? 18 : 2
 
@@ -313,7 +313,8 @@ struct GameDetailView: View {
         let homeStanding = model.standingsByTeamId[game.homeTeam.teamId]
 
         if model.isLoadingDetail && awayStanding == nil && homeStanding == nil {
-            loadingCard(l10n.t("Loading matchup preview…", "正在加载对阵前瞻…"))
+            ScheduledPreviewSkeletonCard()
+                .transition(.opacity)
         } else if let error = model.detailError, awayStanding == nil && homeStanding == nil {
             errorCard(message: error)
         } else {
@@ -384,7 +385,8 @@ struct GameDetailView: View {
     @ViewBuilder
     private func boxScoreBody(barColors: (away: Color, home: Color)) -> some View {
         if model.isLoadingDetail && model.detailBoxScore == nil {
-            loadingCard(l10n.t("Loading box score…", "正在加载技术统计…"))
+            BoxScoreSkeletonView()
+                .transition(.opacity)
         } else if let error = model.detailError, model.detailBoxScore == nil {
             errorCard(message: error)
         } else if let box = model.detailBoxScore {
@@ -848,21 +850,7 @@ struct GameDetailView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Loading & Error Cards
-
-    private func loadingCard(_ title: String) -> some View {
-        HStack(spacing: 10) {
-            ProgressView()
-                .controlSize(.small)
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(cardBackground(isLive: false))
-        .overlay(cardBorder(isLive: false))
-    }
+    // MARK: - Error Card
 
     private func errorCard(message: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {

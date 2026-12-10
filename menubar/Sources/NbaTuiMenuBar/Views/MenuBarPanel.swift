@@ -340,7 +340,10 @@ struct MenuBarPanel: View {
         }
 
         if model.games.isEmpty {
-            if model.isLoadingSelectedDate || (model.isViewingToday && model.backendState.isRunning && !model.hasLoadedOnce) {
+            let isInitialStartup = model.isViewingToday
+                && !model.hasLoadedOnce
+                && (model.backendState.isRunning || model.backendState == .starting || model.backendState == .idle)
+            if model.isLoadingSelectedDate || isInitialStartup {
                 loadingStateCard
             } else {
                 emptyStateCard
@@ -491,28 +494,8 @@ struct MenuBarPanel: View {
     }
 
     private var loadingStateCard: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-                .controlSize(.small)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(model.isViewingToday ? l10n.t("Loading today's games…", "正在加载今日比赛…") : l10n.loadingGamesForDate(headerDateText))
-                    .font(.subheadline.weight(.semibold))
-                Text(l10n.t("Fetching scoreboard from local service.", "正在从本地服务获取赛程比分。"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        GamesGridSkeletonView(cardCount: 6)
+            .transition(.opacity)
     }
 
     @ViewBuilder
