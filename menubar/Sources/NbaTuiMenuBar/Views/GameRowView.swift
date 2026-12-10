@@ -17,6 +17,8 @@ struct GameRowView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered: Bool = false
+    @State private var hoverPoint: CGPoint? = nil
+    @State private var cardSize: CGSize = .zero
     @State private var isLivePulsing: Bool = false
     @State private var isTapped: Bool = false
     @State private var awayScoreFlashing: Bool = false
@@ -140,6 +142,23 @@ struct GameRowView: View {
 
     private var isHalftime: Bool {
         GameTimeFormatter.isHalftime(for: game)
+    }
+
+    private var normalizedHover: (x: CGFloat, y: CGFloat)? {
+        guard let pt = hoverPoint, cardSize.width > 1, cardSize.height > 1 else { return nil }
+        let nx = min(1, max(0, pt.x / cardSize.width))
+        let ny = min(1, max(0, pt.y / cardSize.height))
+        return (nx, ny)
+    }
+
+    private var tiltDegreesX: Double {
+        guard !reduceMotion, let norm = normalizedHover else { return 0 }
+        return Double((0.5 - norm.y) * 3.6) // subtle ±1.8°
+    }
+
+    private var tiltDegreesY: Double {
+        guard !reduceMotion, let norm = normalizedHover else { return 0 }
+        return Double((norm.x - 0.5) * 4.4) // subtle ±2.2°
     }
 
     var body: some View {
@@ -316,6 +335,23 @@ struct GameRowView: View {
                         .allowsHitTesting(false)
                     }
                 }
+                .overlay {
+                    // Cursor-tracking Liquid Glass specular highlight
+                    if !reduceMotion, let norm = normalizedHover {
+                        RadialGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.15 : 0.34),
+                                (colorScheme == .dark ? prismColor : palette.cobaltAccent)
+                                    .opacity(colorScheme == .dark ? 0.10 : 0.06),
+                                .clear
+                            ],
+                            center: UnitPoint(x: norm.x, y: norm.y),
+                            startRadius: 2,
+                            endRadius: max(cardSize.width * 0.58, 72)
+                        )
+                        .allowsHitTesting(false)
+                    }
+                }
                 .clipShape(cardShape)
         )
         .overlay {
@@ -347,14 +383,59 @@ struct GameRowView: View {
             x: 0,
             y: colorScheme == .dark ? 0 : 2
         )
+        .overlay {
+            // Subtle cursor-tracking specular rim refraction
+            if !reduceMotion, let norm = normalizedHover {
+                cardShape
+                    .strokeBorder(
+                        RadialGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.55 : 0.92),
+                                .clear
+                            ],
+                            center: UnitPoint(x: norm.x, y: norm.y),
+                            startRadius: 2,
+                            endRadius: max(cardSize.width * 0.45, 56)
+                        ),
+                        lineWidth: 1.0
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
         .scaleEffect(isTapped ? 0.985 : 1.0)
+        .rotation3DEffect(.degrees(tiltDegreesX), axis: (x: 1, y: 0, z: 0), perspective: 0.65)
+        .rotation3DEffect(.degrees(tiltDegreesY), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
+        .animation(reduceMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.82), value: hoverPoint)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { newSize in
+            if abs(newSize.width - cardSize.width) > 0.5 || abs(newSize.height - cardSize.height) > 0.5 {
+                cardSize = newSize
+            }
+        }
         .contentShape(cardShape)
-        .onHover { hovering in
-            if reduceMotion {
-                isHovered = hovering
-            } else {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    isHovered = hovering
+        .onContinuousHover { phase in
+            switch phase {
+            case let .active(location):
+                hoverPoint = location
+                if !isHovered {
+                    if reduceMotion {
+                        isHovered = true
+                    } else {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            isHovered = true
+                        }
+                    }
+                }
+            case .ended:
+                if reduceMotion {
+                    hoverPoint = nil
+                    isHovered = false
+                } else {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                        hoverPoint = nil
+                        isHovered = false
+                    }
                 }
             }
         }
