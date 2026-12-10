@@ -16,6 +16,7 @@ struct GameDetailView: View {
     @State private var selectedTeamTab: TeamTab = .away
     @State private var isLivePulsing: Bool = false
     @State private var statBarsRevealed: Bool = false
+    @State private var clashPulseStrength: Double = 0
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
     private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
@@ -128,6 +129,13 @@ struct GameDetailView: View {
         let current = displayGame
         let awayLeading = current.isLive && awayScore > homeScore
         let homeLeading = current.isLive && homeScore > awayScore
+        let prismPair = AppPalette.resolvedPrismPair(
+            awayTricode: current.awayTeam.teamTricode,
+            homeTricode: current.homeTeam.teamTricode
+        )
+        let margin = current.isScheduled ? 0 : (awayScore - homeScore)
+        let splitRatio = 0.50 + max(-0.14, min(0.14, Double(margin) / 140.0))
+
         return HStack(alignment: .center, spacing: 8) {
             teamScoreColumn(
                 team: current.awayTeam,
@@ -158,8 +166,33 @@ struct GameDetailView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
-        .background(cardBackground(isLive: current.isLive))
-        .overlay(cardBorder(isLive: current.isLive))
+        .background(
+            RivalryClashBackdrop(
+                awayColor: prismPair.away,
+                homeColor: prismPair.home,
+                splitRatio: splitRatio,
+                isLive: current.isLive,
+                pulseStrength: clashPulseStrength,
+                colorScheme: colorScheme,
+                reduceMotion: reduceMotion
+            )
+        )
+        .overlay(
+            rivalryClashBorder(
+                awayColor: prismPair.away,
+                homeColor: prismPair.home,
+                isLive: current.isLive
+            )
+        )
+        .onChange(of: awayScore + homeScore) { oldTotal, newTotal in
+            guard current.isLive, !reduceMotion, oldTotal > 0, newTotal != oldTotal else { return }
+            withAnimation(.easeOut(duration: 0.16)) {
+                clashPulseStrength = 1.0
+            }
+            withAnimation(.easeOut(duration: 0.65).delay(0.16)) {
+                clashPulseStrength = 0.0
+            }
+        }
     }
 
     private func teamScoreColumn(
@@ -341,6 +374,11 @@ struct GameDetailView: View {
             box.homeTeam.periods.map(\.period).max() ?? 0
         )
         let periodIndices = Array(1...maxPeriod)
+        let prismPair = AppPalette.resolvedPrismPair(
+            awayTricode: box.awayTeam.teamTricode,
+            homeTricode: box.homeTeam.teamTricode
+        )
+        let cumulativeDiffs = cumulativeQuarterDiffs(box: box, periodIndices: periodIndices)
 
         return VStack(alignment: .leading, spacing: 6) {
             Text(l10n.t("Scoring by Quarter", "单节比分"))
@@ -380,10 +418,46 @@ struct GameDetailView: View {
                 currentPeriod: box.gameStatus == 2 ? box.period : 0,
                 isWinner: box.gameStatus == 3 && box.homeTeam.score > box.awayTeam.score
             )
+
+            if cumulativeDiffs.count >= 2 {
+                Divider()
+                    .opacity(colorScheme == .dark ? 0.35 : 0.55)
+                    .padding(.top, 2)
+
+                MomentumWaveView(
+                    cumulativeDiffs: cumulativeDiffs,
+                    awayTricode: box.awayTeam.teamTricode,
+                    homeTricode: box.homeTeam.teamTricode,
+                    awayColor: prismPair.away,
+                    homeColor: prismPair.home,
+                    title: l10n.t("Momentum", "分差走势"),
+                    evenLabel: l10n.t("Even", "平局"),
+                    colorScheme: colorScheme
+                )
+            }
         }
         .padding(12)
         .background(cardBackground(isLive: false))
         .overlay(cardBorder(isLive: false))
+    }
+
+    private func cumulativeQuarterDiffs(box: BoxScoreGame, periodIndices: [Int]) -> [Int] {
+        var diffs: [Int] = [0]
+        var runningAway = 0
+        var runningHome = 0
+        for periodNum in periodIndices {
+            let awayP = box.awayTeam.periods.first(where: { $0.period == periodNum })?.score
+            let homeP = box.homeTeam.periods.first(where: { $0.period == periodNum })?.score
+            guard awayP != nil || homeP != nil else { continue }
+            // Skip future unplayed 0-0 quarters while live
+            if box.gameStatus == 2 && periodNum > box.period && (awayP ?? 0) == 0 && (homeP ?? 0) == 0 {
+                continue
+            }
+            runningAway += awayP ?? 0
+            runningHome += homeP ?? 0
+            diffs.append(runningAway - runningHome)
+        }
+        return diffs
     }
 
     private func quarterTeamRow(
@@ -832,5 +906,317 @@ struct GameDetailView: View {
                 )
             }
         }
+    }
+
+    private func rivalryClashBorder(awayColor: Color, homeColor: Color, isLive: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let rimOpacity: Double = colorScheme == .dark ? (isLive ? 0.50 : 0.34) : (isLive ? 0.42 : 0.28)
+        return shape.strokeBorder(
+            LinearGradient(
+                colors: [
+                    awayColor.opacity(rimOpacity),
+                    (colorScheme == .dark ? Color.white : Color.white).opacity(colorScheme == .dark ? 0.22 : 0.72),
+                    homeColor.opacity(rimOpacity)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            ),
+            lineWidth: 1
+        )
+    }
+}
+
+// MARK: - Dynamic Rivalry Clash Backdrop
+
+private struct RivalryClashBackdrop: View {
+    let awayColor: Color
+    let homeColor: Color
+    let splitRatio: Double
+    let isLive: Bool
+    let pulseStrength: Double
+    let colorScheme: ColorScheme
+    let reduceMotion: Bool
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        if isLive && !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let drift = sin(t * 1.15) * 0.022
+                let breathe = sin(t * 1.85) * 0.045
+                clashCanvas(effectiveSplit: splitRatio + drift, breatheDelta: breathe)
+            }
+        } else {
+            clashCanvas(effectiveSplit: splitRatio, breatheDelta: 0)
+        }
+    }
+
+    private func clashCanvas(effectiveSplit: Double, breatheDelta: Double) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let clampedSplit = max(0.32, min(0.68, effectiveSplit))
+        let baseGlow = isDark ? (isLive ? 0.34 : 0.24) : (isLive ? 0.17 : 0.13)
+        let glowOpacity = max(0.08, baseGlow + breatheDelta + pulseStrength * 0.14)
+        let seamOpacity = (isDark ? 0.14 : 0.24) + pulseStrength * 0.26
+
+        return ZStack {
+            if !isDark {
+                shape.fill(.ultraThinMaterial)
+            }
+            shape.fill(AppPalette(colorScheme: colorScheme).surfaceFill())
+
+            // Dual-sided luminous team clash wash
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                let splitX = w * CGFloat(clampedSplit)
+
+                ZStack {
+                    // Away (left) radial prism aura
+                    RadialGradient(
+                        colors: [
+                            awayColor.opacity(glowOpacity),
+                            awayColor.opacity(glowOpacity * 0.38),
+                            .clear
+                        ],
+                        center: UnitPoint(x: max(0.08, clampedSplit * 0.42), y: 0.48),
+                        startRadius: 4,
+                        endRadius: max(w * 0.56, 120)
+                    )
+
+                    // Home (right) radial prism aura
+                    RadialGradient(
+                        colors: [
+                            homeColor.opacity(glowOpacity),
+                            homeColor.opacity(glowOpacity * 0.38),
+                            .clear
+                        ],
+                        center: UnitPoint(x: min(0.92, clampedSplit + (1.0 - clampedSplit) * 0.58), y: 0.48),
+                        startRadius: 4,
+                        endRadius: max(w * 0.56, 120)
+                    )
+
+                    // Subtle vertical clash seam where the two glows meet
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    .clear,
+                                    Color.white.opacity(seamOpacity),
+                                    .clear
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 24, height: h)
+                        .blur(radius: 10)
+                        .position(x: splitX, y: h * 0.5)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.55), value: splitRatio)
+
+            if !isDark {
+                shape.fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.32), Color.white.opacity(0.04)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+        }
+        .clipShape(shape)
+    }
+}
+
+// MARK: - Quarter Momentum Wave Chart
+
+private struct MomentumWaveView: View {
+    let cumulativeDiffs: [Int]
+    let awayTricode: String
+    let homeTricode: String
+    let awayColor: Color
+    let homeColor: Color
+    let title: String
+    let evenLabel: String
+    let colorScheme: ColorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    private var latestDiff: Int {
+        cumulativeDiffs.last ?? 0
+    }
+
+    private var leadBadgeText: String {
+        if latestDiff > 0 {
+            return "\(awayTricode) +\(latestDiff)"
+        } else if latestDiff < 0 {
+            return "\(homeTricode) +\(abs(latestDiff))"
+        }
+        return evenLabel
+    }
+
+    private var leadBadgeColor: Color {
+        if latestDiff > 0 { return awayColor }
+        if latestDiff < 0 { return homeColor }
+        return .secondary
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Text(leadBadgeText)
+                    .font(.system(size: 9.5, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(leadBadgeColor)
+            }
+
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(awayTricode)
+                        .font(.system(size: 8, weight: .bold, design: .rounded))
+                        .foregroundStyle(awayColor.opacity(0.90))
+                    Spacer(minLength: 0)
+                    Text(homeTricode)
+                        .font(.system(size: 8, weight: .bold, design: .rounded))
+                        .foregroundStyle(homeColor.opacity(0.90))
+                }
+                .frame(width: 24, height: 42, alignment: .leading)
+
+                Canvas { context, size in
+                    let midY = size.height * 0.5
+                    let paddingY: CGFloat = 5
+                    let usableHalfH = max(4, midY - paddingY)
+                    let maxAbsDiff = max(6, cumulativeDiffs.map { abs($0) }.max() ?? 6)
+                    let count = cumulativeDiffs.count
+                    let stepX = count > 1 ? size.width / CGFloat(count - 1) : size.width
+
+                    // Zero centerline
+                    var zeroLine = Path()
+                    zeroLine.move(to: CGPoint(x: 0, y: midY))
+                    zeroLine.addLine(to: CGPoint(x: size.width, y: midY))
+                    context.stroke(
+                        zeroLine,
+                        with: .color((isDark ? Color.white : Color.primary).opacity(0.14)),
+                        style: StrokeStyle(lineWidth: 0.75, dash: [3, 3])
+                    )
+
+                    // Subtle quarter markers
+                    if count > 2 {
+                        for idx in 1..<(count - 1) {
+                            let x = CGFloat(idx) * stepX
+                            var tick = Path()
+                            tick.move(to: CGPoint(x: x, y: midY - 3))
+                            tick.addLine(to: CGPoint(x: x, y: midY + 3))
+                            context.stroke(
+                                tick,
+                                with: .color((isDark ? Color.white : Color.primary).opacity(0.14)),
+                                lineWidth: 0.75
+                            )
+                        }
+                    }
+
+                    let points: [CGPoint] = cumulativeDiffs.enumerated().map { idx, diff in
+                        let x = CGFloat(idx) * stepX
+                        let normalized = CGFloat(diff) / CGFloat(maxAbsDiff)
+                        let y = midY - normalized * usableHalfH
+                        return CGPoint(x: x, y: y)
+                    }
+
+                    guard points.count >= 2 else { return }
+                    let curvePath = smoothCurvePath(points: points)
+
+                    var closedArea = curvePath
+                    closedArea.addLine(to: CGPoint(x: points.last!.x, y: midY))
+                    closedArea.addLine(to: CGPoint(x: points.first!.x, y: midY))
+                    closedArea.closeSubpath()
+
+                    // Away (above centerline) gradient fill
+                    context.drawLayer { layer in
+                        layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
+                        layer.fill(
+                            closedArea,
+                            with: .linearGradient(
+                                Gradient(colors: [
+                                    awayColor.opacity(isDark ? 0.52 : 0.42),
+                                    awayColor.opacity(0.05)
+                                ]),
+                                startPoint: CGPoint(x: 0, y: 0),
+                                endPoint: CGPoint(x: 0, y: midY)
+                            )
+                        )
+                    }
+
+                    // Home (below centerline) gradient fill
+                    context.drawLayer { layer in
+                        layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
+                        layer.fill(
+                            closedArea,
+                            with: .linearGradient(
+                                Gradient(colors: [
+                                    homeColor.opacity(0.05),
+                                    homeColor.opacity(isDark ? 0.52 : 0.42)
+                                ]),
+                                startPoint: CGPoint(x: 0, y: midY),
+                                endPoint: CGPoint(x: 0, y: size.height)
+                            )
+                        )
+                    }
+
+                    // Dual-clipped luminous stroke
+                    context.drawLayer { layer in
+                        layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
+                        layer.stroke(
+                            curvePath,
+                            with: .color(awayColor.opacity(0.95)),
+                            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                        )
+                    }
+                    context.drawLayer { layer in
+                        layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
+                        layer.stroke(
+                            curvePath,
+                            with: .color(homeColor.opacity(0.95)),
+                            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                        )
+                    }
+
+                    // Glowing endpoint dot
+                    if let lastPoint = points.last {
+                        let dotColor = latestDiff > 0 ? awayColor : (latestDiff < 0 ? homeColor : Color.secondary)
+                        let haloRect = CGRect(x: lastPoint.x - 4.5, y: lastPoint.y - 4.5, width: 9, height: 9)
+                        context.fill(Path(ellipseIn: haloRect), with: .color(dotColor.opacity(0.32)))
+                        let dotRect = CGRect(x: lastPoint.x - 2.3, y: lastPoint.y - 2.3, width: 4.6, height: 4.6)
+                        context.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
+                    }
+                }
+                .frame(height: 42)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func smoothCurvePath(points: [CGPoint]) -> Path {
+        var path = Path()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        for i in 0..<(points.count - 1) {
+            let p0 = points[i]
+            let p1 = points[i + 1]
+            let midX = (p0.x + p1.x) * 0.5
+            path.addCurve(
+                to: p1,
+                control1: CGPoint(x: midX, y: p0.y),
+                control2: CGPoint(x: midX, y: p1.y)
+            )
+        }
+        return path
     }
 }

@@ -207,4 +207,138 @@ struct AppPalette {
         "UTA": "#9333EA", // Jazz Mountain Purple
         "WAS": "#3B82F6"  // Wizards Cobalt Blue
     ]
+
+    /// Distinct luminous secondary colors for rivalry clash collision avoidance.
+    /// Chosen to have strong hue separation from each team's primary prism color.
+    private static let prismSecondaryHexByTricode: [String: String] = [
+        "ATL": "#F5B82E", // Hawks Volt Gold
+        "BOS": "#E2C275", // Celtics Banner Gold
+        "BKN": "#38BDF8", // Nets Liberty Ice
+        "CHA": "#8B5CF6", // Hornets Buzz Purple
+        "CHI": "#94A3B8", // Bulls Chrome Silver
+        "CLE": "#FDB927", // Cavaliers Gold
+        "DAL": "#22C55E", // Mavericks Retro Green
+        "DEN": "#38BDF8", // Nuggets Skyline Blue
+        "DET": "#2563EB", // Pistons Motor City Blue
+        "GSW": "#FACC15", // Warriors Championship Gold
+        "HOU": "#FDB927", // Rockets Sunburst Gold
+        "IND": "#2563EB", // Pacers Royal Cobalt
+        "LAC": "#2563EB", // Clippers Pacific Blue
+        "LAL": "#FDB927", // Lakers Forum Gold
+        "MEM": "#F59E0B", // Grizzlies Beale St Gold
+        "MIA": "#F97316", // Heat Flame Orange
+        "MIL": "#EAB308", // Bucks Cream City Gold
+        "MIN": "#38BDF8", // Timberwolves Lake Blue
+        "NOP": "#E11D48", // Pelicans NOLA Red
+        "NYK": "#2563EB", // Knicks Royal Blue
+        "OKC": "#F97316", // Thunder Sunset Orange
+        "ORL": "#94A3B8", // Magic Starlight Silver
+        "PHI": "#EF4444", // 76ers Liberty Red
+        "PHX": "#8B5CF6", // Suns Valley Purple
+        "POR": "#94A3B8", // Blazers Rip City Silver
+        "SAC": "#38BDF8", // Kings Royal Ice
+        "SAS": "#EC4899", // Spurs Fiesta Pink
+        "TOR": "#A855F7", // Raptors Dino Purple
+        "UTA": "#FACC15", // Jazz Gold
+        "WAS": "#EF4444"  // Wizards Monument Red
+    ]
+
+    /// Resolves a high-contrast pair of luminous prism colors for a head-to-head matchup.
+    /// Detects both RGB proximity and Hue proximity (< 34°) so same-hue rivalries
+    /// (e.g., Bulls Red vs Rockets Red) automatically shift one team to its secondary palette.
+    static func resolvedPrismPair(
+        awayTricode: String,
+        homeTricode: String
+    ) -> (away: Color, home: Color) {
+        let awayCode = awayTricode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let homeCode = homeTricode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+
+        let coolSilver = RGBColorComponents(hex: "#94A3B8")!
+        let awayPrimary = prismRGB(forTricode: awayCode, useSecondary: false) ?? coolSilver
+        let homePrimary = prismRGB(forTricode: homeCode, useSecondary: false) ?? RGBColorComponents(hex: "#38BDF8")!
+
+        if !colorsCollide(awayPrimary, homePrimary) {
+            return (awayPrimary.swiftUIColor, homePrimary.swiftUIColor)
+        }
+
+        let awaySecondary = prismRGB(forTricode: awayCode, useSecondary: true)
+        let homeSecondary = prismRGB(forTricode: homeCode, useSecondary: true)
+
+        // Prefer a vivid chromatic secondary first so matchups like CHI vs HOU yield Crimson vs Gold
+        if let awaySec = awaySecondary,
+           saturation(of: awaySec) >= 0.30,
+           !colorsCollide(awaySec, homePrimary) {
+            return (awaySec.swiftUIColor, homePrimary.swiftUIColor)
+        }
+
+        if let homeSec = homeSecondary,
+           saturation(of: homeSec) >= 0.30,
+           !colorsCollide(awayPrimary, homeSec) {
+            return (awayPrimary.swiftUIColor, homeSec.swiftUIColor)
+        }
+
+        if let awaySec = awaySecondary, !colorsCollide(awaySec, homePrimary) {
+            return (awaySec.swiftUIColor, homePrimary.swiftUIColor)
+        }
+
+        if let homeSec = homeSecondary, !colorsCollide(awayPrimary, homeSec) {
+            return (awayPrimary.swiftUIColor, homeSec.swiftUIColor)
+        }
+
+        return (coolSilver.swiftUIColor, homePrimary.swiftUIColor)
+    }
+
+    private static func prismRGB(forTricode code: String, useSecondary: Bool) -> RGBColorComponents? {
+        if useSecondary, let secHex = prismSecondaryHexByTricode[code] {
+            return RGBColorComponents(hex: secHex)
+        }
+        if !useSecondary, let priHex = prismTunedHexByTricode[code] {
+            return RGBColorComponents(hex: priHex)
+        }
+        guard let team = NBATeams.team(forTricode: code) else { return nil }
+        return RGBColorComponents(hex: useSecondary ? team.secondaryHex : team.primaryHex)
+    }
+
+    private static func hueAndSaturation(of rgb: RGBColorComponents) -> (hue: Double, saturation: Double) {
+        let r = rgb.r / 255.0
+        let g = rgb.g / 255.0
+        let b = rgb.b / 255.0
+        let maxC = max(r, g, b)
+        let minC = min(r, g, b)
+        let delta = maxC - minC
+
+        let sat = maxC > 0 ? (delta / maxC) : 0
+        guard delta > 0.0001 else { return (0, 0) }
+
+        var hue: Double
+        if maxC == r {
+            hue = 60.0 * (((g - b) / delta).truncatingRemainder(dividingBy: 6.0))
+        } else if maxC == g {
+            hue = 60.0 * (((b - r) / delta) + 2.0)
+        } else {
+            hue = 60.0 * (((r - g) / delta) + 4.0)
+        }
+        if hue < 0 { hue += 360.0 }
+        return (hue, sat)
+    }
+
+    private static func saturation(of rgb: RGBColorComponents) -> Double {
+        hueAndSaturation(of: rgb).saturation
+    }
+
+    private static func colorsCollide(_ a: RGBColorComponents, _ b: RGBColorComponents) -> Bool {
+        if a.distance(to: b) < 92.0 {
+            return true
+        }
+        let hsA = hueAndSaturation(of: a)
+        let hsB = hueAndSaturation(of: b)
+        if hsA.saturation >= 0.28 && hsB.saturation >= 0.28 {
+            let diff = abs(hsA.hue - hsB.hue)
+            let circularDiff = min(diff, 360.0 - diff)
+            if circularDiff < 34.0 {
+                return true
+            }
+        }
+        return false
+    }
 }
