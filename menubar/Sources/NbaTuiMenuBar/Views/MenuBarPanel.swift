@@ -429,6 +429,7 @@ struct MenuBarPanel: View {
             isCompact: model.games.count >= 14,
             fontTheme: model.fontTheme,
             language: model.appLanguage,
+            halftimeTickerText: model.halftimeTickerByGameId[game.gameId],
             onTogglePin: model.canPin(game) ? { model.togglePin(for: game) } : nil,
             onSelect: { model.openGameDetail(game) }
         )

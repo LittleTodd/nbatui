@@ -324,4 +324,20 @@ enum GameTimeFormatter {
         }
         return "in \(totalMinutes)m"
     }
+
+    static func isWithinTipOffWindow(
+        for game: Game,
+        windowSeconds: TimeInterval = 300,
+        now: Date = Date()
+    ) -> Bool {
+        guard game.isScheduled, let tipOff = tipOffDate(for: game) else {
+            return false
+        }
+        let remaining = tipOff.timeIntervalSince(now)
+        return remaining > 0 && remaining <= windowSeconds
+    }
+
+    static func isHalftime(for game: Game) -> Bool {
+        game.isLive && game.gameStatusText.localizedCaseInsensitiveContains("half")
+    }
 }

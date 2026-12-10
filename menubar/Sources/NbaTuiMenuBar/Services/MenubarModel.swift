@@ -103,6 +103,8 @@ final class MenubarModel {
     var standingsByTeamId: [Int: StandingEntry] = [:]
     var isLoadingDetail: Bool = false
     var detailError: String?
+    var halftimeTickerByGameId: [String: String] = [:]
+    private var halftimeFetchingIds: Set<String> = []
 
     private let dataClient: NbaDataClient
     private let backendSupervisor: BackendSupervisor
@@ -215,6 +217,56 @@ final class MenubarModel {
         if finalGames != finalList {
             finalGames = finalList
         }
+        prefetchHalftimeSummaries(for: live)
+    }
+
+    private func prefetchHalftimeSummaries(for liveList: [Game]) {
+        guard backendState.isRunning else { return }
+        let activeHalftimeIds = Set(liveList.filter { GameTimeFormatter.isHalftime(for: $0) }.map(\.gameId))
+
+        // Evict stale halftime summaries once a game resumes 3Q or finishes
+        for cachedId in halftimeTickerByGameId.keys where !activeHalftimeIds.contains(cachedId) {
+            halftimeTickerByGameId.removeValue(forKey: cachedId)
+        }
+
+        for game in liveList where activeHalftimeIds.contains(game.gameId) {
+            let gameId = game.gameId
+            guard halftimeTickerByGameId[gameId] == nil, !halftimeFetchingIds.contains(gameId) else {
+                continue
+            }
+            halftimeFetchingIds.insert(gameId)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer { self.halftimeFetchingIds.remove(gameId) }
+                do {
+                    let box = try await self.dataClient.fetchBoxScore(gameId: gameId, timeout: 12.0)
+                    if let formatted = Self.formatHalftimeTicker(from: box) {
+                        self.halftimeTickerByGameId[gameId] = formatted
+                    }
+                } catch {
+                    // Best-effort lazy halftime ticker; silently skip on transient failure.
+                }
+            }
+        }
+    }
+
+    private static func formatHalftimeTicker(from box: BoxScoreGame) -> String? {
+        func teamSegment(_ team: BoxScoreTeam) -> String? {
+            let leaders = team.topPerformers.filter { $0.statistics.points > 0 }
+            guard !leaders.isEmpty else { return nil }
+            let entries = leaders.map { player -> String in
+                let s = player.statistics
+                var parts = ["\(s.points)p"]
+                if s.reboundsTotal >= 3 { parts.append("\(s.reboundsTotal)r") }
+                if s.assists >= 3 { parts.append("\(s.assists)a") }
+                return "\(player.displayName) \(parts.joined(separator: " "))"
+            }
+            return "\(team.teamTricode): " + entries.joined(separator: " · ")
+        }
+
+        let segments = [teamSegment(box.awayTeam), teamSegment(box.homeTeam)].compactMap { $0 }
+        guard !segments.isEmpty else { return nil }
+        return segments.joined(separator: "   •   ")
     }
 
     private func cacheGames(_ games: [Game], forDate dateString: String) {

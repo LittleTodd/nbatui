@@ -8,6 +8,7 @@ struct GameRowView: View {
     var isCompact: Bool = false
     var fontTheme: AppFontTheme = .broadcast
     var language: AppLanguage = .en
+    var halftimeTickerText: String? = nil
     var onTogglePin: (() -> Void)? = nil
     var onSelect: (() -> Void)? = nil
 
@@ -137,41 +138,64 @@ struct GameRowView: View {
         return team.primaryColor
     }
 
+    private var isHalftime: Bool {
+        GameTimeFormatter.isHalftime(for: game)
+    }
+
     var body: some View {
         let cardShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         let awayLeading = game.isLive && game.awayTeam.score > game.homeTeam.score
         let homeLeading = game.isLive && game.homeTeam.score > game.awayTeam.score
+        let activeHalftimeText: String? = (isHalftime && !(halftimeTickerText?.isEmpty ?? true)) ? halftimeTickerText : nil
 
-        HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: isCompact ? 3 : 4) {
-                teamLine(
-                    team: game.awayTeam,
-                    isHome: false,
-                    isEmphasized: !game.isFinal || awayWon,
-                    isWinningScore: awayWon || awayLeading,
-                    score: game.isScheduled ? nil : game.awayTeam.score
-                )
-                teamLine(
-                    team: game.homeTeam,
-                    isHome: true,
-                    isEmphasized: !game.isFinal || homeWon,
-                    isWinningScore: homeWon || homeLeading,
-                    score: game.isScheduled ? nil : game.homeTeam.score
-                )
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: isCompact ? 3 : 4) {
+                    teamLine(
+                        team: game.awayTeam,
+                        isHome: false,
+                        isEmphasized: !game.isFinal || awayWon,
+                        isWinningScore: awayWon || awayLeading,
+                        score: game.isScheduled ? nil : game.awayTeam.score
+                    )
+                    teamLine(
+                        team: game.homeTeam,
+                        isHome: true,
+                        isEmphasized: !game.isFinal || homeWon,
+                        isWinningScore: homeWon || homeLeading,
+                        score: game.isScheduled ? nil : game.homeTeam.score
+                    )
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if showsStatusColumn {
+                    Rectangle()
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.16) : palette.primaryText.opacity(0.12))
+                        .frame(width: 1, height: isCompact ? 26 : 30)
+
+                    statusColumn
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: isCompact ? 38 : 40, alignment: .center)
+            .padding(.horizontal, 10)
+            .padding(.top, isCompact ? 6 : 8)
+            .padding(.bottom, activeHalftimeText != nil ? 4 : (isCompact ? 6 : 8))
 
-            if showsStatusColumn {
+            if let tickerText = activeHalftimeText {
                 Rectangle()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.16) : palette.primaryText.opacity(0.12))
-                    .frame(width: 1, height: isCompact ? 26 : 30)
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.10) : palette.primaryText.opacity(0.08))
+                    .frame(height: 0.5)
+                    .padding(.horizontal, 8)
 
-                statusColumn
+                HalftimeMarqueeBar(
+                    text: tickerText,
+                    isPaused: isHovered || reduceMotion,
+                    colorScheme: colorScheme
+                )
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3.5)
             }
         }
-        .frame(maxWidth: .infinity, minHeight: isCompact ? 38 : 40, alignment: .center)
-        .padding(.horizontal, 10)
-        .padding(.vertical, isCompact ? 6 : 8)
         .overlay(alignment: .topTrailing) {
             if showsPinButton {
                 pinButton
@@ -282,6 +306,14 @@ struct GameRowView: View {
                     if game.isLive {
                         cardShape
                             .fill(palette.liveAccent.opacity(colorScheme == .dark ? 0.10 : 0.05))
+                    } else if game.isScheduled {
+                        TipOffSpotlightOverlay(
+                            game: game,
+                            accentColor: colorScheme == .dark ? prismColor : palette.cobaltAccent,
+                            colorScheme: colorScheme,
+                            reduceMotion: reduceMotion
+                        )
+                        .allowsHitTesting(false)
                     }
                 }
                 .clipShape(cardShape)
@@ -499,22 +531,32 @@ struct GameRowView: View {
             }
             .frame(minWidth: 34, alignment: .center)
         } else if game.isScheduled {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(GameTimeFormatter.formattedScheduledTime(for: game))
-                    .font(.system(size: 11, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.primary.opacity(0.75))
-                    .lineLimit(1)
-
-                if let countdown = GameTimeFormatter.tipOffCountdown(for: game) {
-                    Text(countdown)
-                        .font(.system(size: 9.5, weight: .medium))
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                let isImminent = GameTimeFormatter.isWithinTipOffWindow(for: game, windowSeconds: 300, now: context.date)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(GameTimeFormatter.formattedScheduledTime(for: game))
+                        .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.88) : Color.primary.opacity(0.75))
                         .lineLimit(1)
+
+                    if let countdown = GameTimeFormatter.tipOffCountdown(for: game, now: context.date) {
+                        HStack(spacing: 3) {
+                            if isImminent {
+                                Circle()
+                                    .fill(Color.orange)
+                                    .frame(width: 4, height: 4)
+                            }
+                            Text(countdown)
+                                .font(.system(size: 9.5, weight: isImminent ? .bold : .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.orange)
+                                .lineLimit(1)
+                        }
+                    }
                 }
+                .frame(minWidth: 44, alignment: .trailing)
             }
-            .frame(minWidth: 44, alignment: .trailing)
         } else if let extra = finalExtraLabel, !extra.isEmpty {
             Text(extra)
                 .font(.system(size: 10, weight: .semibold))
@@ -522,5 +564,179 @@ struct GameRowView: View {
                 .lineLimit(1)
                 .frame(minWidth: 24, alignment: .center)
         }
+    }
+}
+
+// MARK: - Pre-Game 5-Min Tip-Off Spotlight Overlay
+
+private struct TipOffSpotlightOverlay: View {
+    let game: Game
+    let accentColor: Color
+    let colorScheme: ColorScheme
+    let reduceMotion: Bool
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            if GameTimeFormatter.isWithinTipOffWindow(for: game, windowSeconds: 300, now: context.date) {
+                ZStack {
+                    // Subtle geometric court lines (center circle & half-court seam)
+                    Canvas { ctx, size in
+                        let lineColor = (isDark ? Color.white : accentColor).opacity(isDark ? 0.08 : 0.07)
+                        var midLine = Path()
+                        midLine.move(to: CGPoint(x: size.width * 0.56, y: 0))
+                        midLine.addLine(to: CGPoint(x: size.width * 0.56, y: size.height))
+                        ctx.stroke(midLine, with: .color(lineColor), lineWidth: 0.75)
+
+                        let circleRadius = min(size.height * 0.34, 18)
+                        let circleRect = CGRect(
+                            x: size.width * 0.56 - circleRadius,
+                            y: size.height * 0.5 - circleRadius,
+                            width: circleRadius * 2,
+                            height: circleRadius * 2
+                        )
+                        ctx.stroke(Path(ellipseIn: circleRect), with: .color(lineColor), lineWidth: 0.75)
+                    }
+
+                    // Diagonal arena spotlight sweep
+                    if reduceMotion {
+                        LinearGradient(
+                            colors: [
+                                .clear,
+                                Color.orange.opacity(isDark ? 0.10 : 0.08),
+                                .clear
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    } else {
+                        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { animContext in
+                            GeometryReader { geo in
+                                let cycle = 3.8
+                                let phase = animContext.date.timeIntervalSinceReferenceDate
+                                    .truncatingRemainder(dividingBy: cycle) / cycle
+                                let beamWidth = max(54, geo.size.width * 0.42)
+                                let travel = geo.size.width + beamWidth * 2
+                                let xPos = -beamWidth + CGFloat(phase) * travel
+
+                                LinearGradient(
+                                    colors: [
+                                        .clear,
+                                        (isDark ? Color.white : Color.orange).opacity(isDark ? 0.14 : 0.10),
+                                        Color.orange.opacity(isDark ? 0.12 : 0.08),
+                                        .clear
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: beamWidth, height: geo.size.height * 2.2)
+                                .rotationEffect(.degrees(18))
+                                .position(x: xPos, y: geo.size.height * 0.5)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Halftime Top 3 Performers Marquee
+
+private struct HalftimeMarqueeBar: View {
+    let text: String
+    let isPaused: Bool
+    let colorScheme: ColorScheme
+
+    @State private var textWidth: CGFloat = 0
+    @State private var containerWidth: CGFloat = 0
+    @State private var accumulatedOffset: CGFloat = 0
+    @State private var lastTickDate: Date? = nil
+
+    private let gap: CGFloat = 32
+    private let speed: CGFloat = 28 // pt/s
+
+    private var textColor: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.76)
+            : Color(red: 0.12, green: 0.18, blue: 0.28).opacity(0.82)
+    }
+
+    var body: some View {
+        let needsScroll = textWidth > max(1, containerWidth - 8)
+        let cycleLength = max(1, textWidth + gap)
+
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused || !needsScroll)) { context in
+            ZStack(alignment: .leading) {
+                if needsScroll {
+                    HStack(spacing: gap) {
+                        tickerLabel
+                        tickerLabel
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .offset(x: -accumulatedOffset)
+                } else {
+                    tickerLabel
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+            .onChange(of: context.date) { _, newDate in
+                guard !isPaused, needsScroll else {
+                    lastTickDate = nil
+                    return
+                }
+                if let prev = lastTickDate {
+                    let dt = min(0.1, max(0, newDate.timeIntervalSince(prev)))
+                    let next = (accumulatedOffset + CGFloat(dt) * speed)
+                        .truncatingRemainder(dividingBy: cycleLength)
+                    accumulatedOffset = next
+                }
+                lastTickDate = newDate
+            }
+        }
+        .frame(height: 13)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            if abs(newWidth - containerWidth) > 0.5 {
+                containerWidth = newWidth
+            }
+        }
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 14)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 14)
+            }
+        }
+        .onChange(of: isPaused) { _, paused in
+            if paused {
+                lastTickDate = nil
+            }
+        }
+        .onChange(of: text) { _, _ in
+            accumulatedOffset = 0
+            lastTickDate = nil
+        }
+    }
+
+    private var tickerLabel: some View {
+        Text(text)
+            .font(.system(size: 9.5, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(textColor)
+            .lineLimit(1)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { measured in
+                if abs(measured - textWidth) > 0.5 {
+                    textWidth = measured
+                }
+            }
     }
 }
