@@ -38,15 +38,19 @@ struct MenuBarPanel: View {
                 } else if let detailGame = model.selectedDetailGame {
                     GameDetailView(model: model, game: detailGame)
                         .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .move(edge: .trailing).combined(with: .opacity)
+                            insertion: .move(edge: .trailing)
+                                .combined(with: .scale(scale: 0.985))
+                                .combined(with: .opacity),
+                            removal: .move(edge: .trailing)
+                                .combined(with: .scale(scale: 0.985))
+                                .combined(with: .opacity)
                         ))
                 } else {
                     gamesContentView
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.985)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
                 }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: activeScreenKey)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86), value: activeScreenKey)
 
             footerView
         }

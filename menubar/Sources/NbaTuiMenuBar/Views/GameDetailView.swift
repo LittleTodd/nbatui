@@ -459,7 +459,8 @@ struct GameDetailView: View {
                     homeColor: prismPair.home,
                     title: l10n.t("Momentum", "分差走势"),
                     evenLabel: l10n.t("Even", "平局"),
-                    colorScheme: colorScheme
+                    colorScheme: colorScheme,
+                    reduceMotion: reduceMotion
                 )
             }
         }
@@ -1068,6 +1069,10 @@ private struct MomentumWaveView: View {
     let title: String
     let evenLabel: String
     let colorScheme: ColorScheme
+    let reduceMotion: Bool
+
+    @State private var revealProgress: CGFloat = 0
+    @State private var dotPopped: Bool = false
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -1091,6 +1096,10 @@ private struct MomentumWaveView: View {
     }
 
     var body: some View {
+        let effectiveReveal: CGFloat = reduceMotion ? 1.0 : revealProgress
+        let effectiveDotPop: Bool = reduceMotion || dotPopped
+        let maxAbsDiff = max(6, cumulativeDiffs.map { abs($0) }.max() ?? 6)
+
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(title)
@@ -1117,114 +1126,158 @@ private struct MomentumWaveView: View {
                 }
                 .frame(width: 24, height: 42, alignment: .leading)
 
-                Canvas { context, size in
-                    let midY = size.height * 0.5
-                    let paddingY: CGFloat = 5
-                    let usableHalfH = max(4, midY - paddingY)
-                    let maxAbsDiff = max(6, cumulativeDiffs.map { abs($0) }.max() ?? 6)
-                    let count = cumulativeDiffs.count
-                    let stepX = count > 1 ? size.width / CGFloat(count - 1) : size.width
+                ZStack {
+                    // Static baseline & quarter tick marks
+                    Canvas { context, size in
+                        let midY = size.height * 0.5
+                        let count = cumulativeDiffs.count
+                        let stepX = count > 1 ? size.width / CGFloat(count - 1) : size.width
 
-                    // Zero centerline
-                    var zeroLine = Path()
-                    zeroLine.move(to: CGPoint(x: 0, y: midY))
-                    zeroLine.addLine(to: CGPoint(x: size.width, y: midY))
-                    context.stroke(
-                        zeroLine,
-                        with: .color((isDark ? Color.white : Color.primary).opacity(0.14)),
-                        style: StrokeStyle(lineWidth: 0.75, dash: [3, 3])
-                    )
+                        var zeroLine = Path()
+                        zeroLine.move(to: CGPoint(x: 0, y: midY))
+                        zeroLine.addLine(to: CGPoint(x: size.width, y: midY))
+                        context.stroke(
+                            zeroLine,
+                            with: .color((isDark ? Color.white : Color.primary).opacity(0.14)),
+                            style: StrokeStyle(lineWidth: 0.75, dash: [3, 3])
+                        )
 
-                    // Subtle quarter markers
-                    if count > 2 {
-                        for idx in 1..<(count - 1) {
-                            let x = CGFloat(idx) * stepX
-                            var tick = Path()
-                            tick.move(to: CGPoint(x: x, y: midY - 3))
-                            tick.addLine(to: CGPoint(x: x, y: midY + 3))
-                            context.stroke(
-                                tick,
-                                with: .color((isDark ? Color.white : Color.primary).opacity(0.14)),
-                                lineWidth: 0.75
-                            )
+                        if count > 2 {
+                            for idx in 1..<(count - 1) {
+                                let x = CGFloat(idx) * stepX
+                                var tick = Path()
+                                tick.move(to: CGPoint(x: x, y: midY - 3))
+                                tick.addLine(to: CGPoint(x: x, y: midY + 3))
+                                context.stroke(
+                                    tick,
+                                    with: .color((isDark ? Color.white : Color.primary).opacity(0.14)),
+                                    lineWidth: 0.75
+                                )
+                            }
                         }
                     }
 
-                    let points: [CGPoint] = cumulativeDiffs.enumerated().map { idx, diff in
-                        let x = CGFloat(idx) * stepX
-                        let normalized = CGFloat(diff) / CGFloat(maxAbsDiff)
-                        let y = midY - normalized * usableHalfH
-                        return CGPoint(x: x, y: y)
-                    }
+                    // Left-to-right animated momentum curve & dual-color area fills
+                    Canvas { context, size in
+                        let midY = size.height * 0.5
+                        let paddingY: CGFloat = 5
+                        let usableHalfH = max(4, midY - paddingY)
+                        let count = cumulativeDiffs.count
+                        let stepX = count > 1 ? size.width / CGFloat(count - 1) : size.width
 
-                    guard points.count >= 2 else { return }
-                    let curvePath = smoothCurvePath(points: points)
+                        let points: [CGPoint] = cumulativeDiffs.enumerated().map { idx, diff in
+                            let x = CGFloat(idx) * stepX
+                            let normalized = CGFloat(diff) / CGFloat(maxAbsDiff)
+                            let y = midY - normalized * usableHalfH
+                            return CGPoint(x: x, y: y)
+                        }
 
-                    var closedArea = curvePath
-                    closedArea.addLine(to: CGPoint(x: points.last!.x, y: midY))
-                    closedArea.addLine(to: CGPoint(x: points.first!.x, y: midY))
-                    closedArea.closeSubpath()
+                        guard points.count >= 2 else { return }
+                        let curvePath = smoothCurvePath(points: points)
 
-                    // Away (above centerline) gradient fill
-                    context.drawLayer { layer in
-                        layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
-                        layer.fill(
-                            closedArea,
-                            with: .linearGradient(
-                                Gradient(colors: [
-                                    awayColor.opacity(isDark ? 0.52 : 0.42),
-                                    awayColor.opacity(0.05)
-                                ]),
-                                startPoint: CGPoint(x: 0, y: 0),
-                                endPoint: CGPoint(x: 0, y: midY)
+                        var closedArea = curvePath
+                        closedArea.addLine(to: CGPoint(x: points.last!.x, y: midY))
+                        closedArea.addLine(to: CGPoint(x: points.first!.x, y: midY))
+                        closedArea.closeSubpath()
+
+                        // Away (above centerline) gradient fill
+                        context.drawLayer { layer in
+                            layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
+                            layer.fill(
+                                closedArea,
+                                with: .linearGradient(
+                                    Gradient(colors: [
+                                        awayColor.opacity(isDark ? 0.52 : 0.42),
+                                        awayColor.opacity(0.05)
+                                    ]),
+                                    startPoint: CGPoint(x: 0, y: 0),
+                                    endPoint: CGPoint(x: 0, y: midY)
+                                )
                             )
-                        )
-                    }
+                        }
 
-                    // Home (below centerline) gradient fill
-                    context.drawLayer { layer in
-                        layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
-                        layer.fill(
-                            closedArea,
-                            with: .linearGradient(
-                                Gradient(colors: [
-                                    homeColor.opacity(0.05),
-                                    homeColor.opacity(isDark ? 0.52 : 0.42)
-                                ]),
-                                startPoint: CGPoint(x: 0, y: midY),
-                                endPoint: CGPoint(x: 0, y: size.height)
+                        // Home (below centerline) gradient fill
+                        context.drawLayer { layer in
+                            layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
+                            layer.fill(
+                                closedArea,
+                                with: .linearGradient(
+                                    Gradient(colors: [
+                                        homeColor.opacity(0.05),
+                                        homeColor.opacity(isDark ? 0.52 : 0.42)
+                                    ]),
+                                    startPoint: CGPoint(x: 0, y: midY),
+                                    endPoint: CGPoint(x: 0, y: size.height)
+                                )
                             )
-                        )
+                        }
+
+                        // Dual-clipped luminous stroke
+                        context.drawLayer { layer in
+                            layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
+                            layer.stroke(
+                                curvePath,
+                                with: .color(awayColor.opacity(0.95)),
+                                style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                            )
+                        }
+                        context.drawLayer { layer in
+                            layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
+                            layer.stroke(
+                                curvePath,
+                                with: .color(homeColor.opacity(0.95)),
+                                style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                            )
+                        }
+                    }
+                    .mask {
+                        GeometryReader { geo in
+                            Rectangle()
+                                .frame(width: max(0, geo.size.width * effectiveReveal), alignment: .leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
 
-                    // Dual-clipped luminous stroke
-                    context.drawLayer { layer in
-                        layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
-                        layer.stroke(
-                            curvePath,
-                            with: .color(awayColor.opacity(0.95)),
-                            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
-                        )
-                    }
-                    context.drawLayer { layer in
-                        layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
-                        layer.stroke(
-                            curvePath,
-                            with: .color(homeColor.opacity(0.95)),
-                            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
-                        )
-                    }
+                    // Popping glowing endpoint dot
+                    if cumulativeDiffs.count >= 2 {
+                        GeometryReader { geo in
+                            let midY = geo.size.height * 0.5
+                            let paddingY: CGFloat = 5
+                            let usableHalfH = max(4, midY - paddingY)
+                            let normalized = CGFloat(latestDiff) / CGFloat(maxAbsDiff)
+                            let lastY = midY - normalized * usableHalfH
+                            let dotColor = latestDiff > 0 ? awayColor : (latestDiff < 0 ? homeColor : Color.secondary)
 
-                    // Glowing endpoint dot
-                    if let lastPoint = points.last {
-                        let dotColor = latestDiff > 0 ? awayColor : (latestDiff < 0 ? homeColor : Color.secondary)
-                        let haloRect = CGRect(x: lastPoint.x - 4.5, y: lastPoint.y - 4.5, width: 9, height: 9)
-                        context.fill(Path(ellipseIn: haloRect), with: .color(dotColor.opacity(0.32)))
-                        let dotRect = CGRect(x: lastPoint.x - 2.3, y: lastPoint.y - 2.3, width: 4.6, height: 4.6)
-                        context.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
+                            ZStack {
+                                Circle()
+                                    .fill(dotColor.opacity(0.32))
+                                    .frame(width: 9, height: 9)
+                                Circle()
+                                    .fill(dotColor)
+                                    .frame(width: 4.6, height: 4.6)
+                            }
+                            .scaleEffect(effectiveDotPop ? 1.0 : 0.2)
+                            .opacity(effectiveDotPop ? 1.0 : 0.0)
+                            .position(x: geo.size.width, y: lastY)
+                        }
                     }
                 }
                 .frame(height: 42)
+                .onAppear {
+                    if reduceMotion {
+                        revealProgress = 1.0
+                        dotPopped = true
+                    } else {
+                        revealProgress = 0
+                        dotPopped = false
+                        withAnimation(.easeOut(duration: 0.50)) {
+                            revealProgress = 1.0
+                        }
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.62).delay(0.42)) {
+                            dotPopped = true
+                        }
+                    }
+                }
             }
         }
         .padding(.top, 2)
