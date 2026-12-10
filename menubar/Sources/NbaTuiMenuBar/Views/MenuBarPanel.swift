@@ -9,6 +9,7 @@ struct MenuBarPanel: View {
     @State private var measuredGamesHeight: CGFloat = 0
     @State private var hostWindow: NSWindow?
     @State private var dateSlideForward: Bool = true
+    @State private var dateCascadeGeneration: Int = 0
     @State private var refreshSpinAngle: Double = 0
 
     private var l10n: L10n { L10n(model.appLanguage) }
@@ -81,6 +82,7 @@ struct MenuBarPanel: View {
             }
         }
         .onChange(of: model.selectedDateString) { _, _ in
+            dateCascadeGeneration &+= 1
             StandingsWindowController.shared.closeAnimated()
         }
     }
@@ -225,6 +227,7 @@ struct MenuBarPanel: View {
 
                 if !model.isViewingToday {
                     Button {
+                        dateSlideForward = model.selectedDate < Calendar.current.startOfDay(for: Date())
                         model.jumpToToday()
                     } label: {
                         Text(l10n.t("Today", "今天"))
@@ -286,12 +289,21 @@ struct MenuBarPanel: View {
 
     private var multiDayKeyboardShortcuts: some View {
         ZStack {
-            Button("") { model.previousDay() }
-                .keyboardShortcut("[", modifiers: [])
-            Button("") { model.nextDay() }
-                .keyboardShortcut("]", modifiers: [])
-            Button("") { model.jumpToToday() }
-                .keyboardShortcut("t", modifiers: [])
+            Button("") {
+                dateSlideForward = false
+                model.previousDay()
+            }
+            .keyboardShortcut("[", modifiers: [])
+            Button("") {
+                dateSlideForward = true
+                model.nextDay()
+            }
+            .keyboardShortcut("]", modifiers: [])
+            Button("") {
+                dateSlideForward = model.selectedDate < Calendar.current.startOfDay(for: Date())
+                model.jumpToToday()
+            }
+            .keyboardShortcut("t", modifiers: [])
         }
         .frame(width: 0, height: 0)
         .opacity(0)
@@ -338,16 +350,34 @@ struct MenuBarPanel: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
+                    let liveCount = model.liveGames.count
+                    let scheduledCount = model.scheduledGames.count
+
                     if !model.liveGames.isEmpty {
-                        gameSection(title: l10n.t("Live", "进行中"), kind: .live, games: model.liveGames)
+                        gameSection(
+                            title: l10n.t("Live", "进行中"),
+                            kind: .live,
+                            games: model.liveGames,
+                            indexOffset: 0
+                        )
                     }
 
                     if !model.scheduledGames.isEmpty {
-                        gameSection(title: l10n.t("Scheduled", "未开始"), kind: .scheduled, games: model.scheduledGames)
+                        gameSection(
+                            title: l10n.t("Scheduled", "未开始"),
+                            kind: .scheduled,
+                            games: model.scheduledGames,
+                            indexOffset: liveCount
+                        )
                     }
 
                     if !model.finalGames.isEmpty {
-                        gameSection(title: l10n.t("Final", "已结束"), kind: .final, games: model.finalGames)
+                        gameSection(
+                            title: l10n.t("Final", "已结束"),
+                            kind: .final,
+                            games: model.finalGames,
+                            indexOffset: liveCount + scheduledCount
+                        )
                     }
                 }
                 .padding(.top, 2)
@@ -386,12 +416,25 @@ struct MenuBarPanel: View {
         }
     }
 
-    private func gameSection(title: String, kind: AppPalette.SectionKind, games: [Game]) -> some View {
+    private func gameSection(
+        title: String,
+        kind: AppPalette.SectionKind,
+        games: [Game],
+        indexOffset: Int
+    ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             sectionHeader(title, kind: kind)
             LazyVGrid(columns: gameGridColumns, spacing: 8) {
-                ForEach(games) { game in
-                    gameRow(for: game)
+                ForEach(Array(games.enumerated()), id: \.element.id) { localIdx, game in
+                    StaggeredGameCard(
+                        index: indexOffset + localIdx,
+                        generation: dateCascadeGeneration,
+                        slideForward: dateSlideForward,
+                        reduceMotion: reduceMotion
+                    ) {
+                        gameRow(for: game)
+                    }
+                    .id("\(model.selectedDateString)-\(game.gameId)")
                 }
             }
         }
@@ -749,6 +792,35 @@ private struct GlassCapsuleButtonBody: View {
             .animation(.easeInOut(duration: 0.12), value: isHovered)
             .onHover { hovering in
                 isHovered = hovering
+            }
+    }
+}
+
+private struct StaggeredGameCard<Content: View>: View {
+    let index: Int
+    let generation: Int
+    let slideForward: Bool
+    let reduceMotion: Bool
+    @ViewBuilder let content: () -> Content
+
+    @State private var revealed: Bool = false
+
+    private var shouldAnimateEntry: Bool {
+        generation > 0 && !reduceMotion
+    }
+
+    var body: some View {
+        let isVisible = revealed || !shouldAnimateEntry
+        content()
+            .opacity(isVisible ? 1.0 : 0.0)
+            .offset(x: isVisible ? 0 : (slideForward ? 10 : -10))
+            .scaleEffect(isVisible ? 1.0 : 0.985)
+            .onAppear {
+                guard shouldAnimateEntry, !revealed else { return }
+                let delay = min(0.18, Double(index) * 0.018)
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86).delay(delay)) {
+                    revealed = true
+                }
             }
     }
 }
