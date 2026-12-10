@@ -26,6 +26,10 @@ struct GameRowView: View {
     @State private var awayScoreDeltaEvent: ScoreDeltaEvent? = nil
     @State private var homeScoreDeltaEvent: ScoreDeltaEvent? = nil
     @State private var scoreDeltaCounter: Int = 0
+    @State private var pinPressScale: CGFloat = 1.0
+    @State private var pinTiltDegrees: Double = 0
+    @State private var pinRippleProgress: CGFloat = 0
+    @State private var pinRippleOpacity: Double = 0
 
     private var awayWon: Bool {
         game.isFinal && game.awayTeam.score > game.homeTeam.score
@@ -406,6 +410,33 @@ struct GameRowView: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay {
+            // Expanding rim pulse ripple when pinning the card
+            if !reduceMotion, pinRippleOpacity > 0.001 {
+                let maxSpan = max(cardSize.width, 180) * 1.15
+                let outerRadius = max(14, pinRippleProgress * maxSpan + 10)
+                let innerRadius = max(0, outerRadius - 42)
+                let rippleAccent = colorScheme == .dark ? prismColor : palette.cobaltAccent
+
+                cardShape
+                    .strokeBorder(
+                        RadialGradient(
+                            colors: [
+                                .clear,
+                                rippleAccent.opacity(0.92),
+                                Color.white.opacity(colorScheme == .dark ? 0.80 : 0.95),
+                                .clear
+                            ],
+                            center: UnitPoint(x: 0.94, y: 0.14),
+                            startRadius: innerRadius,
+                            endRadius: outerRadius
+                        ),
+                        lineWidth: 1.8
+                    )
+                    .opacity(pinRippleOpacity)
+                    .allowsHitTesting(false)
+            }
+        }
         .scaleEffect(isTapped ? 0.985 : 1.0)
         .rotation3DEffect(.degrees(tiltDegreesX), axis: (x: 1, y: 0, z: 0), perspective: 0.65)
         .rotation3DEffect(.degrees(tiltDegreesY), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
@@ -474,6 +505,10 @@ struct GameRowView: View {
                 scoreDeltaCounter &+= 1
                 homeScoreDeltaEvent = ScoreDeltaEvent(id: scoreDeltaCounter, delta: delta)
             }
+        }
+        .onChange(of: isPinned) { _, pinned in
+            guard pinned, !reduceMotion else { return }
+            triggerPinRipple()
         }
     }
 
@@ -567,13 +602,46 @@ struct GameRowView: View {
         }
     }
 
+    private func triggerPinPressAnimation(willPin: Bool) {
+        guard !reduceMotion else { return }
+        withAnimation(.spring(response: 0.12, dampingFraction: 0.72)) {
+            pinPressScale = 0.78
+            pinTiltDegrees = willPin ? -22 : 14
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(75))
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.56)) {
+                pinPressScale = willPin ? 1.18 : 1.06
+                pinTiltDegrees = 0
+            }
+            try? await Task.sleep(for: .milliseconds(130))
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.78)) {
+                pinPressScale = 1.0
+            }
+        }
+    }
+
+    private func triggerPinRipple() {
+        pinRippleProgress = 0
+        pinRippleOpacity = 0.95
+        withAnimation(.easeOut(duration: 0.38)) {
+            pinRippleProgress = 1.0
+            pinRippleOpacity = 0.0
+        }
+    }
+
     @ViewBuilder
     private var pinButton: some View {
         if let onTogglePin {
-            Button(action: onTogglePin) {
+            Button {
+                triggerPinPressAnimation(willPin: !isPinned)
+                onTogglePin()
+            } label: {
                 Image(systemName: isPinned ? "pin.fill" : "pin")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(isPinned ? Color.accentColor : Color.secondary.opacity(0.9))
+                    .scaleEffect(pinPressScale)
+                    .rotationEffect(.degrees(pinTiltDegrees))
                     .frame(width: 18, height: 18, alignment: .center)
                     .background(
                         Circle()
