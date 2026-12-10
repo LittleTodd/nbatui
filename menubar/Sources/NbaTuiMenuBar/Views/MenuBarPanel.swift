@@ -86,7 +86,6 @@ struct MenuBarPanel: View {
             }
         }
         .onChange(of: model.selectedDateString) { _, _ in
-            dateCascadeGeneration &+= 1
             StandingsWindowController.shared.closeAnimated()
         }
     }
@@ -155,14 +154,16 @@ struct MenuBarPanel: View {
                         helpText: l10n.t("Previous day (← or [)", "前一天 (← 或 [)"),
                         shortcut: .leftArrow
                     ) {
-                        dateSlideForward = false
-                        model.previousDay()
+                        navigateDate(forward: false) {
+                            model.previousDay()
+                        }
                     }
 
                     Button {
                         if !model.isViewingToday {
-                            dateSlideForward = true
-                            model.jumpToToday()
+                            navigateDate(forward: model.selectedDate < Calendar.current.startOfDay(for: Date())) {
+                                model.jumpToToday()
+                            }
                         }
                     } label: {
                         HStack(spacing: 4) {
@@ -222,8 +223,9 @@ struct MenuBarPanel: View {
                         helpText: l10n.t("Next day (→ or ])", "后一天 (→ 或 ])"),
                         shortcut: .rightArrow
                     ) {
-                        dateSlideForward = true
-                        model.nextDay()
+                        navigateDate(forward: true) {
+                            model.nextDay()
+                        }
                     }
                 }
                 .glassEffect(.regular, in: .capsule)
@@ -231,8 +233,9 @@ struct MenuBarPanel: View {
 
                 if !model.isViewingToday {
                     Button {
-                        dateSlideForward = model.selectedDate < Calendar.current.startOfDay(for: Date())
-                        model.jumpToToday()
+                        navigateDate(forward: model.selectedDate < Calendar.current.startOfDay(for: Date())) {
+                            model.jumpToToday()
+                        }
                     } label: {
                         Text(l10n.t("Today", "今天"))
                             .font(.caption2.weight(.semibold))
@@ -291,21 +294,32 @@ struct MenuBarPanel: View {
         .animation(nil, value: model.selectedDateString)
     }
 
+    private func navigateDate(forward: Bool, action: () -> Void) {
+        dateSlideForward = forward
+        dateCascadeGeneration &+= 1
+        action()
+    }
+
     private var multiDayKeyboardShortcuts: some View {
         ZStack {
             Button("") {
-                dateSlideForward = false
-                model.previousDay()
+                navigateDate(forward: false) {
+                    model.previousDay()
+                }
             }
             .keyboardShortcut("[", modifiers: [])
             Button("") {
-                dateSlideForward = true
-                model.nextDay()
+                navigateDate(forward: true) {
+                    model.nextDay()
+                }
             }
             .keyboardShortcut("]", modifiers: [])
             Button("") {
-                dateSlideForward = model.selectedDate < Calendar.current.startOfDay(for: Date())
-                model.jumpToToday()
+                if !model.isViewingToday {
+                    navigateDate(forward: model.selectedDate < Calendar.current.startOfDay(for: Date())) {
+                        model.jumpToToday()
+                    }
+                }
             }
             .keyboardShortcut("t", modifiers: [])
         }
@@ -802,12 +816,23 @@ private struct StaggeredGameCard<Content: View>: View {
             .offset(x: isVisible ? 0 : (slideForward ? 10 : -10))
             .scaleEffect(isVisible ? 1.0 : 0.985)
             .onAppear {
-                guard shouldAnimateEntry, !revealed else { return }
-                let delay = min(0.18, Double(index) * 0.018)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.86).delay(delay)) {
-                    revealed = true
-                }
+                revealIfNeeded()
             }
+            .onChange(of: shouldAnimateEntry) { _, _ in
+                revealIfNeeded()
+            }
+    }
+
+    private func revealIfNeeded() {
+        guard !revealed else { return }
+        if !shouldAnimateEntry {
+            revealed = true
+            return
+        }
+        let delay = min(0.18, Double(index) * 0.018)
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86).delay(delay)) {
+            revealed = true
+        }
     }
 }
 
