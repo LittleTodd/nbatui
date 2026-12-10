@@ -495,7 +495,6 @@ struct MenuBarPanel: View {
 
     private var loadingStateCard: some View {
         GamesGridSkeletonView(cardCount: 6)
-            .transition(.opacity)
     }
 
     @ViewBuilder
