@@ -124,11 +124,12 @@ struct EmptyCourtOffDayView: View {
                 case let .animating(startDate):
                     TimelineView(.animation(paused: false)) { context in
                         let elapsed = max(0, context.date.timeIntervalSince(startDate))
+                        let baseTargetX = titleCenterX ?? (geo.size.width - 68)
                         let state = computeBallPhysics(
                             elapsed: elapsed,
                             cardWidth: geo.size.width,
                             cardHeight: geo.size.height,
-                            targetStopX: titleCenterX ?? (geo.size.width - 68)
+                            targetStopX: baseTargetX + 14
                         )
 
                         ballWithShadow(
@@ -355,7 +356,7 @@ struct EmptyCourtOffDayView: View {
         let diameter = ballDiameter
         let radius = diameter / 2
         let floorY = cardHeight * 0.76
-        let startX = cardWidth * 0.20
+        let startX = cardWidth * 0.13
         let startY: CGFloat = -diameter * 0.85
 
         let gravity: Double = 780.0 // pt/s^2
@@ -377,7 +378,7 @@ struct EmptyCourtOffDayView: View {
             vPrev = vUp
         }
         let rollStartTime = cursor
-        let rollDuration: Double = 0.72
+        let rollDuration: Double = 1.25
         let totalDuration = rollStartTime + rollDuration
         let t = min(rawT, totalDuration)
 
@@ -411,20 +412,20 @@ struct EmptyCourtOffDayView: View {
         }
 
         // Closed-form horizontal kinematics:
-        // Constant air velocity v0 during drop + bounces, then uniform rolling friction deceleration
-        // to v = 0 at t = rollStartTime + rollDuration, landing precisely at targetStopX.
+        // Constant air velocity v0 during drop + bounces, then smooth cubic ease-out rolling
+        // deceleration (velocity-matched at rollStartTime, zero jerk at rest) to targetStopX.
         let clampedTargetX = min(cardWidth - radius - 10, max(startX + 40, targetStopX))
         let totalDX = Double(clampedTargetX - startX)
-        let airVx = totalDX / (rollStartTime + 0.5 * rollDuration)
-        let rollDecel = airVx / rollDuration
+        let airVx = totalDX / (rollStartTime + rollDuration / 3.0)
+        let rollDX = totalDX - airVx * rollStartTime
 
         let currentX: Double
         if t <= rollStartTime {
             currentX = Double(startX) + airVx * t
         } else {
-            let rollT = min(rollDuration, t - rollStartTime)
+            let u = min(1.0, (t - rollStartTime) / rollDuration)
             let xAtRollStart = Double(startX) + airVx * rollStartTime
-            currentX = xAtRollStart + airVx * rollT - 0.5 * rollDecel * rollT * rollT
+            currentX = xAtRollStart + rollDX * (1.0 - pow(1.0 - u, 3))
         }
 
         let distanceTraveled = max(0, currentX - Double(startX))
