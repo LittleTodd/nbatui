@@ -124,6 +124,9 @@ final class MenubarModel {
     private var hasLoadedStandings: Bool = false
     private var lastStandingsLoadedAt: Date? = nil
     private let standingsStaleInterval: TimeInterval = 15 * 60
+    private let regularPollingIntervalSeconds: Int = 60
+    private let clutchPollingIntervalSeconds: Int = 15
+    private var livePollingActivity: NSObjectProtocol?
     private var hasStarted: Bool = false
     private var wakeObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
@@ -711,6 +714,7 @@ final class MenubarModel {
                 let boxScore = try await self.dataClient.fetchBoxScore(gameId: gameId)
                 guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { return }
                 self.detailBoxScore = boxScore
+                self.syncGames(from: boxScore)
                 self.isLoadingDetail = false
                 self.detailError = nil
 
@@ -725,7 +729,8 @@ final class MenubarModel {
             }
 
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                let interval = self.detailPollingIntervalSeconds(for: self.detailBoxScore)
+                try? await Task.sleep(for: .seconds(interval))
                 if Task.isCancelled { break }
                 guard self.selectedDetailGame?.gameId == gameId else { break }
 
@@ -735,6 +740,7 @@ final class MenubarModel {
                     if self.detailBoxScore != updated {
                         self.detailBoxScore = updated
                     }
+                    self.syncGames(from: updated)
                     if updated.gameStatus == 3 {
                         break
                     }
@@ -874,6 +880,129 @@ final class MenubarModel {
         }
     }
 
+    private func mergedGame(_ existing: Game, with boxScore: BoxScoreGame) -> Game {
+        // Never regress a game to an older status or lower score total.
+        if boxScore.gameStatus < existing.gameStatus {
+            return existing
+        }
+        let boxTotal = boxScore.homeTeam.score + boxScore.awayTeam.score
+        let curTotal = existing.homeTeam.score + existing.awayTeam.score
+        if boxScore.gameStatus == existing.gameStatus
+            && boxTotal < curTotal
+            && boxScore.period <= existing.period {
+            return existing
+        }
+
+        let formattedClock = boxScore.gameClock.isEmpty
+            ? existing.gameClock
+            : Game.formatReadableClock(boxScore.gameClock)
+        let statusText = boxScore.gameStatusText.isEmpty
+            ? existing.gameStatusText
+            : boxScore.gameStatusText
+
+        return Game(
+            gameId: existing.gameId,
+            gameStatus: boxScore.gameStatus,
+            gameStatusText: statusText,
+            period: boxScore.period > 0 ? boxScore.period : existing.period,
+            gameClock: formattedClock,
+            gameTimeUTC: existing.gameTimeUTC,
+            gameDateET: existing.gameDateET,
+            localDate: existing.localDate,
+            homeTeam: GameTeam(
+                teamId: existing.homeTeam.teamId,
+                teamName: existing.homeTeam.teamName,
+                teamCity: existing.homeTeam.teamCity,
+                teamTricode: existing.homeTeam.teamTricode,
+                score: boxScore.homeTeam.score
+            ),
+            awayTeam: GameTeam(
+                teamId: existing.awayTeam.teamId,
+                teamName: existing.awayTeam.teamName,
+                teamCity: existing.awayTeam.teamCity,
+                teamTricode: existing.awayTeam.teamTricode,
+                score: boxScore.awayTeam.score
+            )
+        )
+    }
+
+    private func syncGames(from boxScore: BoxScoreGame) {
+        var didUpdateToday = false
+        if let idx = todayGames.firstIndex(where: { $0.gameId == boxScore.gameId }) {
+            let updated = mergedGame(todayGames[idx], with: boxScore)
+            if updated != todayGames[idx] {
+                todayGames[idx] = updated
+                didUpdateToday = true
+            }
+        }
+
+        var didUpdateBrowsed = false
+        if let idx = browsedGames.firstIndex(where: { $0.gameId == boxScore.gameId }) {
+            let updated = mergedGame(browsedGames[idx], with: boxScore)
+            if updated != browsedGames[idx] {
+                browsedGames[idx] = updated
+                didUpdateBrowsed = true
+            }
+        }
+
+        if let current = selectedDetailGame, current.gameId == boxScore.gameId {
+            let updated = mergedGame(current, with: boxScore)
+            if updated != current {
+                selectedDetailGame = updated
+            }
+        }
+
+        if didUpdateToday {
+            cacheGames(todayGames, forDate: todayDateString)
+            updateIconFillProgress()
+            updateLivePollingActivity()
+            trackFinalGamesForStandingsRefresh(todayGames)
+        }
+        if didUpdateToday && isViewingToday {
+            browsedGames = todayGames
+            rebuildDisplayedSections()
+        } else if didUpdateBrowsed {
+            cacheGames(browsedGames, forDate: selectedDateString)
+            rebuildDisplayedSections()
+        }
+    }
+
+    /// 60s during regular time; 15s when any live game enters official NBA Clutch Time
+    /// (last 5 minutes of Q4 or OT with a score differential <= 5 points).
+    private var currentPollingIntervalSeconds: Int {
+        todayGames.contains(where: \.isClutchTime)
+            ? clutchPollingIntervalSeconds
+            : regularPollingIntervalSeconds
+    }
+
+    private func detailPollingIntervalSeconds(for boxScore: BoxScoreGame?) -> Int {
+        if let boxScore,
+           boxScore.gameStatus == 2,
+           boxScore.period >= 4,
+           abs(boxScore.homeTeam.score - boxScore.awayTeam.score) <= 5,
+           let remaining = Game.parseRemainingSeconds(boxScore.gameClock),
+           remaining <= 300.0 {
+            return clutchPollingIntervalSeconds
+        }
+        if selectedDetailGame?.isClutchTime == true {
+            return clutchPollingIntervalSeconds
+        }
+        return regularPollingIntervalSeconds
+    }
+
+    private func updateLivePollingActivity() {
+        let hasLive = todayGames.contains(where: \.isLive)
+        if hasLive && livePollingActivity == nil {
+            livePollingActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep],
+                reason: "Keeping live NBA scores up to date in the menu bar"
+            )
+        } else if !hasLive, let activity = livePollingActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            livePollingActivity = nil
+        }
+    }
+
     // MARK: - Polling & Lifecycle
 
     func start() {
@@ -886,7 +1015,8 @@ final class MenubarModel {
             await self.refresh(restartExistingBackend: true)
 
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                let interval = self.currentPollingIntervalSeconds
+                try? await Task.sleep(for: .seconds(interval))
                 if Task.isCancelled { break }
                 await self.refresh()
             }
@@ -975,6 +1105,7 @@ final class MenubarModel {
             }
             cacheGames(fetchedToday, forDate: todayDateString)
             updateIconFillProgress()
+            updateLivePollingActivity()
             trackFinalGamesForStandingsRefresh(fetchedToday)
 
             if let pinnedGameId, !fetchedToday.contains(where: { $0.gameId == pinnedGameId }) {
@@ -1190,6 +1321,11 @@ final class MenubarModel {
         standingsFetchTask = nil
         postGameStandingsRefreshTask?.cancel()
         postGameStandingsRefreshTask = nil
+
+        if let livePollingActivity {
+            ProcessInfo.processInfo.endActivity(livePollingActivity)
+            self.livePollingActivity = nil
+        }
 
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)

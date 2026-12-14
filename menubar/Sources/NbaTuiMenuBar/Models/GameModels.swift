@@ -51,6 +51,64 @@ struct Game: Codable, Sendable, Equatable, Identifiable {
     var isLive: Bool { gameStatus == 2 }
     var isFinal: Bool { gameStatus == 3 }
 
+    /// Official NBA Clutch Time: last 5 minutes (<= 5:00) of Q4 or any OT
+    /// (period >= 4) with a score differential of 5 points or fewer while live.
+    var isClutchTime: Bool {
+        guard isLive, period >= 4 else { return false }
+        guard abs(homeTeam.score - awayTeam.score) <= 5 else { return false }
+        guard let remaining = Self.parseRemainingSeconds(gameClock) else {
+            return false
+        }
+        return remaining <= 300.0
+    }
+
+    static func parseRemainingSeconds(_ clock: String) -> Double? {
+        let trimmed = clock.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // ISO-8601 duration format from NBA live API: PT04M32.00S / PT45.20S
+        if trimmed.hasPrefix("PT") {
+            let body = trimmed.dropFirst(2)
+            var minutes: Double = 0
+            var seconds: Double = 0
+            var rest = body[...]
+            if let mIdx = rest.firstIndex(of: "M") {
+                minutes = Double(rest[..<mIdx]) ?? 0
+                rest = rest[rest.index(after: mIdx)...]
+            }
+            if let sIdx = rest.firstIndex(of: "S") {
+                seconds = Double(rest[..<sIdx]) ?? 0
+            }
+            return minutes * 60.0 + seconds
+        }
+
+        // Standard "M:SS" or "MM:SS.t" format (e.g. "4:32", "0:45", "12:00")
+        let parts = trimmed.split(separator: ":")
+        if parts.count == 2,
+           let mins = Double(parts[0]),
+           let secs = Double(parts[1]) {
+            return mins * 60.0 + secs
+        }
+
+        // Seconds-only format (e.g. "45.2", "0.0")
+        if let secs = Double(trimmed) {
+            return secs
+        }
+
+        return nil
+    }
+
+    static func formatReadableClock(_ clock: String) -> String {
+        let trimmed = clock.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("PT"), let totalSeconds = parseRemainingSeconds(trimmed) else {
+            return trimmed
+        }
+        let whole = max(0, Int(totalSeconds))
+        let mins = whole / 60
+        let secs = whole % 60
+        return String(format: "%d:%02d", mins, secs)
+    }
+
     func involves(tricode: String) -> Bool {
         let trimmed = tricode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }

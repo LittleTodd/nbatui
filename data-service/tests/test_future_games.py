@@ -416,6 +416,50 @@ class FutureGamesTest(unittest.TestCase):
             self.assertEqual(stats_mock.call_count, 1)
             self.assertEqual(espn_mock.call_count, 2)
 
+    def test_live_games_overlay_fresher_boxscore_without_regressing(self):
+        """Live scoreboard scores are upgraded from single-game boxscore and never regressed."""
+        stale_live_game = {
+            "gameId": "0022600400",
+            "gameStatus": 2,
+            "gameStatusText": "Q2 8:10",
+            "period": 2,
+            "gameClock": "8:10",
+            "homeTeam": {"teamId": 1610612758, "teamTricode": "SAC", "score": 33},
+            "awayTeam": {"teamId": 1610612740, "teamTricode": "NOP", "score": 42},
+        }
+        fresher_boxscore = {
+            "gameId": "0022600400",
+            "gameStatus": 2,
+            "gameStatusText": "Q2 2:24",
+            "period": 2,
+            "gameClock": "PT02M24.00S",
+            "homeTeam": {"score": 45},
+            "awayTeam": {"score": 61},
+        }
+        with mock.patch.object(self.service, "get_boxscore", return_value=fresher_boxscore):
+            self.service._overlay_live_games_with_boxscores([stale_live_game])
+
+        self.assertEqual(stale_live_game["homeTeam"]["score"], 45)
+        self.assertEqual(stale_live_game["awayTeam"]["score"], 61)
+        self.assertEqual(stale_live_game["gameClock"], "2:24")
+        self.assertEqual(stale_live_game["gameStatusText"], "Q2 2:24")
+
+        # Older boxscore must NOT regress already-higher scores
+        older_boxscore = {
+            "gameId": "0022600400",
+            "gameStatus": 2,
+            "gameStatusText": "Q2 5:00",
+            "period": 2,
+            "gameClock": "PT05M00.00S",
+            "homeTeam": {"score": 40},
+            "awayTeam": {"score": 50},
+        }
+        with mock.patch.object(self.service, "get_boxscore", return_value=older_boxscore):
+            self.service._overlay_live_games_with_boxscores([stale_live_game])
+
+        self.assertEqual(stale_live_game["homeTeam"]["score"], 45)
+        self.assertEqual(stale_live_game["awayTeam"]["score"], 61)
+
 
 if __name__ == "__main__":
     unittest.main()

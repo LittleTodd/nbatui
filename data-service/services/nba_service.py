@@ -550,10 +550,64 @@ class NBAService:
                     }
                 })
                 
+            # Overlay live games with single-game CDN boxscore so stale edge-cached
+            # todaysScoreboard_00.json scores never lag behind the game detail view.
+            live_games = [g for g in formatted_games if g.get("gameStatus") == 2]
+            if live_games:
+                self._overlay_live_games_with_boxscores(live_games)
+
             return formatted_games, nba_game_date
         except Exception as e:
             print(f"Error parsing Live API: {e}")
             raise e
+
+    def _overlay_live_games_with_boxscores(self, live_games: list[dict[str, Any]]) -> None:
+        """
+        Refresh in-progress games in place using single-game CDN boxscore files,
+        which update more frequently than the aggregated todaysScoreboard_00.json.
+        Only applies updates that are at least as fresh (higher status or score/period).
+        """
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _fetch_one(game_id: str) -> tuple[str, dict[str, Any] | None]:
+            try:
+                return game_id, self.get_boxscore(game_id)
+            except Exception:
+                return game_id, None
+
+        max_workers = min(4, len(live_games))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            results = dict(pool.map(_fetch_one, [g["gameId"] for g in live_games]))
+
+        for g in live_games:
+            box_data = results.get(g["gameId"])
+            if not box_data:
+                continue
+            box_status = int(box_data.get("gameStatus") or 0)
+            cur_status = int(g.get("gameStatus") or 0)
+            if box_status < cur_status:
+                continue
+
+            box_home = int((box_data.get("homeTeam") or {}).get("score") or 0)
+            box_away = int((box_data.get("awayTeam") or {}).get("score") or 0)
+            cur_home = int((g.get("homeTeam") or {}).get("score") or 0)
+            cur_away = int((g.get("awayTeam") or {}).get("score") or 0)
+
+            box_period = int(box_data.get("period") or 0)
+            cur_period = int(g.get("period") or 0)
+
+            if box_status == cur_status and (box_home + box_away) < (cur_home + cur_away) and box_period <= cur_period:
+                continue
+
+            g["gameStatus"] = box_status
+            if box_data.get("gameStatusText"):
+                g["gameStatusText"] = box_data["gameStatusText"]
+            if box_period > 0:
+                g["period"] = box_period
+            if box_data.get("gameClock") is not None:
+                g["gameClock"] = self._parse_game_clock(str(box_data.get("gameClock") or ""))
+            g["homeTeam"]["score"] = box_home
+            g["awayTeam"]["score"] = box_away
 
     
     def _merge_live_scores(self, games_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
