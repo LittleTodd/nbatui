@@ -630,12 +630,503 @@ class NBAService:
         except Exception:
             return None
 
+    _TEAM_CONFERENCE_BY_ID: dict[int, str] = {
+        # East (15)
+        1610612737: "East",  # Atlanta Hawks
+        1610612738: "East",  # Boston Celtics
+        1610612739: "East",  # Cleveland Cavaliers
+        1610612741: "East",  # Chicago Bulls
+        1610612748: "East",  # Miami Heat
+        1610612749: "East",  # Milwaukee Bucks
+        1610612751: "East",  # Brooklyn Nets
+        1610612752: "East",  # New York Knicks
+        1610612753: "East",  # Orlando Magic
+        1610612754: "East",  # Indiana Pacers
+        1610612755: "East",  # Philadelphia 76ers
+        1610612761: "East",  # Toronto Raptors
+        1610612764: "East",  # Washington Wizards
+        1610612765: "East",  # Detroit Pistons
+        1610612766: "East",  # Charlotte Hornets
+        # West (15)
+        1610612740: "West",  # New Orleans Pelicans
+        1610612742: "West",  # Dallas Mavericks
+        1610612743: "West",  # Denver Nuggets
+        1610612744: "West",  # Golden State Warriors
+        1610612745: "West",  # Houston Rockets
+        1610612746: "West",  # LA Clippers
+        1610612747: "West",  # Los Angeles Lakers
+        1610612750: "West",  # Minnesota Timberwolves
+        1610612756: "West",  # Phoenix Suns
+        1610612757: "West",  # Portland Trail Blazers
+        1610612758: "West",  # Sacramento Kings
+        1610612759: "West",  # San Antonio Spurs
+        1610612760: "West",  # Oklahoma City Thunder
+        1610612762: "West",  # Utah Jazz
+        1610612763: "West",  # Memphis Grizzlies
+    }
+
+    def _compute_standings_from_cdn(self, force: bool = False) -> list[dict[str, Any]]:
+        """
+        Compute real-time NBA regular-season standings directly from the NBA CDN
+        season schedule (scheduleLeagueV2.json) overlaid with today's CDN live
+        scoreboard so newly completed games are reflected immediately without
+        depending on stats.nba.com.
+        """
+        from functools import cmp_to_key
+        from .timezone_utils import get_local_today
+
+        today_str = get_local_today()
+        schedule = schedule_service.get_index_for_date(today_str, force_refresh=force)
+        if schedule is None or not schedule.by_game_id:
+            return []
+
+        # Collect regular-season games (gameId prefix "002").
+        # Excludes preseason ("001"), All-Star ("003"), playoffs ("004"),
+        # Play-In ("005"), and NBA Cup Championship ("006").
+        games_by_id: dict[str, dict[str, Any]] = {}
+        for gid, s_game in schedule.by_game_id.items():
+            if not str(gid).startswith("002"):
+                continue
+            games_by_id[gid] = {
+                "gameId": gid,
+                "gameStatus": int(s_game.get("gameStatus") or 0),
+                "gameTimeUTC": s_game.get("gameDateTimeUTC") or "",
+                "homeTeam": dict(s_game.get("homeTeam") or {}),
+                "awayTeam": dict(s_game.get("awayTeam") or {}),
+            }
+
+        # Overlay today's live CDN scoreboard so games that just went Final are
+        # included immediately even before scheduleLeagueV2.json updates.
+        try:
+            live_games, _ = self._fetch_today_games_via_live_api_with_date(today_str)
+            for lg in live_games:
+                gid = str(lg.get("gameId") or "")
+                if not gid.startswith("002"):
+                    continue
+                if int(lg.get("gameStatus") or 0) == 3:
+                    games_by_id[gid] = {
+                        "gameId": gid,
+                        "gameStatus": 3,
+                        "gameTimeUTC": lg.get("gameTimeUTC")
+                        or (games_by_id.get(gid) or {}).get("gameTimeUTC", ""),
+                        "homeTeam": dict(lg.get("homeTeam") or {}),
+                        "awayTeam": dict(lg.get("awayTeam") or {}),
+                    }
+        except Exception as e:
+            print(f"[Standings] Live scoreboard overlay skipped: {e}", flush=True)
+
+        total_final_regular = 0
+        completed_games: list[dict[str, Any]] = []
+        for g in games_by_id.values():
+            if g.get("gameStatus") != 3:
+                continue
+            total_final_regular += 1
+            home = g.get("homeTeam") or {}
+            away = g.get("awayTeam") or {}
+            home_id = home.get("teamId")
+            away_id = away.get("teamId")
+            home_score = int(home.get("score") or 0)
+            away_score = int(away.get("score") or 0)
+            if (
+                home_id not in self._TEAM_CONFERENCE_BY_ID
+                or away_id not in self._TEAM_CONFERENCE_BY_ID
+                or (home_score == 0 and away_score == 0)
+                or home_score == away_score
+            ):
+                continue
+            completed_games.append(g)
+
+        if not completed_games or len(completed_games) < total_final_regular:
+            print(
+                f"[Standings] CDN schedule incomplete ({len(completed_games)}/{total_final_regular} "
+                "final regular-season games have scores); skipping CDN standings computation",
+                flush=True,
+            )
+            return []
+
+        completed_games.sort(key=lambda g: (g.get("gameTimeUTC") or "", g.get("gameId") or ""))
+
+        stats: dict[int, dict[str, Any]] = {}
+        for team_id, conf in self._TEAM_CONFERENCE_BY_ID.items():
+            info = self._get_team_info(team_id)
+            stats[team_id] = {
+                "teamId": team_id,
+                "teamCity": info.get("teamCity", ""),
+                "teamName": info.get("teamName", ""),
+                "teamAbbreviation": info.get("teamTricode", ""),
+                "conference": conf,
+                "wins": 0,
+                "losses": 0,
+                "homeWins": 0,
+                "homeLosses": 0,
+                "roadWins": 0,
+                "roadLosses": 0,
+                "confWins": 0,
+                "confLosses": 0,
+                "pointDiff": 0,
+                "results": [],  # chronological list of 'W' / 'L'
+                "h2h": {},  # opp_id -> [wins, losses]
+            }
+
+        for g in completed_games:
+            home = g["homeTeam"]
+            away = g["awayTeam"]
+            hid = home["teamId"]
+            aid = away["teamId"]
+            h_score = int(home["score"])
+            a_score = int(away["score"])
+            home_won = h_score > a_score
+            same_conf = stats[hid]["conference"] == stats[aid]["conference"]
+
+            h_st = stats[hid]
+            a_st = stats[aid]
+            h_st["pointDiff"] += h_score - a_score
+            a_st["pointDiff"] += a_score - h_score
+
+            h_h2h = h_st["h2h"].setdefault(aid, [0, 0])
+            a_h2h = a_st["h2h"].setdefault(hid, [0, 0])
+
+            if home_won:
+                h_st["wins"] += 1
+                h_st["homeWins"] += 1
+                h_st["results"].append("W")
+                h_h2h[0] += 1
+
+                a_st["losses"] += 1
+                a_st["roadLosses"] += 1
+                a_st["results"].append("L")
+                a_h2h[1] += 1
+
+                if same_conf:
+                    h_st["confWins"] += 1
+                    a_st["confLosses"] += 1
+            else:
+                a_st["wins"] += 1
+                a_st["roadWins"] += 1
+                a_st["results"].append("W")
+                a_h2h[0] += 1
+
+                h_st["losses"] += 1
+                h_st["homeLosses"] += 1
+                h_st["results"].append("L")
+                h_h2h[1] += 1
+
+                if same_conf:
+                    a_st["confWins"] += 1
+                    h_st["confLosses"] += 1
+
+        def _win_pct(w: int, l: int) -> float:
+            total = w + l
+            return (w / total) if total > 0 else 0.0
+
+        def _compare_teams(a: dict[str, Any], b: dict[str, Any]) -> int:
+            # Higher win% first
+            pct_a = _win_pct(a["wins"], a["losses"])
+            pct_b = _win_pct(b["wins"], b["losses"])
+            if abs(pct_a - pct_b) > 1e-9:
+                return -1 if pct_a > pct_b else 1
+
+            # Head-to-head tiebreaker
+            h2h_a = a["h2h"].get(b["teamId"])
+            if h2h_a and (h2h_a[0] + h2h_a[1]) > 0:
+                h2h_pct_a = _win_pct(h2h_a[0], h2h_a[1])
+                h2h_pct_b = 1.0 - h2h_pct_a
+                if abs(h2h_pct_a - h2h_pct_b) > 1e-9:
+                    return -1 if h2h_pct_a > h2h_pct_b else 1
+
+            # Conference win% tiebreaker
+            conf_a = _win_pct(a["confWins"], a["confLosses"])
+            conf_b = _win_pct(b["confWins"], b["confLosses"])
+            if abs(conf_a - conf_b) > 1e-9:
+                return -1 if conf_a > conf_b else 1
+
+            # Point differential tiebreaker
+            if a["pointDiff"] != b["pointDiff"]:
+                return -1 if a["pointDiff"] > b["pointDiff"] else 1
+
+            # Total wins tiebreaker
+            if a["wins"] != b["wins"]:
+                return -1 if a["wins"] > b["wins"] else 1
+
+            return -1 if a["teamName"] < b["teamName"] else (1 if a["teamName"] > b["teamName"] else 0)
+
+        standings_rows: list[dict[str, Any]] = []
+        for conf in ("East", "West"):
+            conf_teams = [s for s in stats.values() if s["conference"] == conf]
+            conf_teams.sort(key=cmp_to_key(_compare_teams))
+            leader = conf_teams[0] if conf_teams else None
+
+            for rank, st in enumerate(conf_teams, start=1):
+                w = st["wins"]
+                l = st["losses"]
+                pct = round(_win_pct(w, l), 3)
+                gb = (
+                    round(((leader["wins"] - w) + (l - leader["losses"])) / 2.0, 1)
+                    if leader is not None
+                    else 0.0
+                )
+
+                last_10 = st["results"][-10:]
+                l10_w = sum(1 for r in last_10 if r == "W")
+                l10_l = len(last_10) - l10_w
+
+                streak_count = 0
+                streak_type = ""
+                if st["results"]:
+                    streak_type = st["results"][-1]
+                    for r in reversed(st["results"]):
+                        if r == streak_type:
+                            streak_count += 1
+                        else:
+                            break
+                signed_streak = streak_count if streak_type == "W" else -streak_count
+                str_streak = f"{streak_type} {streak_count}" if streak_type else ""
+
+                standings_rows.append({
+                    "TeamID": st["teamId"],
+                    "TeamCity": st["teamCity"],
+                    "TeamName": st["teamName"],
+                    "TeamAbbreviation": st["teamAbbreviation"],
+                    "Conference": conf,
+                    "PlayoffRank": rank,
+                    "WINS": w,
+                    "LOSSES": l,
+                    "WinPCT": pct,
+                    "ConferenceGamesBack": gb,
+                    "L10": f"{l10_w}-{l10_l}",
+                    "CurrentStreak": signed_streak,
+                    "strCurrentStreak": str_streak,
+                    "HOME": f"{st['homeWins']}-{st['homeLosses']}",
+                    "ROAD": f"{st['roadWins']}-{st['roadLosses']}",
+                    "Record": f"{w}-{l}",
+                })
+
+        return standings_rows
+
+    _ESPN_STANDINGS_URL = "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings"
+    _ESPN_TO_NBA_ABBREV: dict[str, str] = {
+        "GS": "GSW",
+        "NY": "NYK",
+        "NO": "NOP",
+        "SA": "SAS",
+        "UTAH": "UTA",
+        "WSH": "WAS",
+        "PHO": "PHX",
+    }
+
+    def _fetch_standings_from_espn(self) -> list[dict[str, Any]]:
+        """
+        Fetch official, real-time NBA regular-season standings from ESPN's
+        public v2 standings endpoint. Reflects official NBA standings (including
+        NBA Cup Group Play, Quarterfinals, and Semifinals; excluding only the
+        NBA Cup Championship game) without depending on stats.nba.com.
+        """
+        import re
+        import requests
+
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "application/json",
+        }
+        resp = requests.get(self._ESPN_STANDINGS_URL, headers=headers, timeout=10)
+        resp.raise_for_status()
+        payload = resp.json()
+
+        all_teams = self.get_all_teams()
+        by_tricode = {t["abbreviation"].upper(): t for t in all_teams}
+        by_nickname = {t["nickname"].lower(): t for t in all_teams}
+        by_full_name = {t["full_name"].lower(): t for t in all_teams}
+
+        def _resolve_nba_team(espn_team: dict[str, Any]) -> dict[str, Any] | None:
+            raw_abbr = str(espn_team.get("abbreviation") or "").upper()
+            mapped_abbr = self._ESPN_TO_NBA_ABBREV.get(raw_abbr, raw_abbr)
+            if mapped_abbr in by_tricode:
+                return by_tricode[mapped_abbr]
+            for key in ("shortDisplayName", "name", "displayName"):
+                val = str(espn_team.get(key) or "").strip().lower()
+                if val in by_nickname:
+                    return by_nickname[val]
+                if val in by_full_name:
+                    return by_full_name[val]
+            return None
+
+        def _find_stat(
+            stats_list: list[dict[str, Any]],
+            names: tuple[str, ...],
+            abbrs: tuple[str, ...] = (),
+        ) -> dict[str, Any] | None:
+            name_set = {n.lower() for n in names}
+            abbr_set = {a.lower() for a in abbrs}
+            for s in stats_list:
+                sname = str(s.get("name") or "").strip().lower()
+                if sname in name_set:
+                    return s
+            for s in stats_list:
+                sabbr = str(s.get("abbreviation") or s.get("shortDisplayName") or "").strip().lower()
+                if sabbr in abbr_set:
+                    return s
+            return None
+
+        def _stat_int(stat: dict[str, Any] | None, default: int = 0) -> int:
+            if not stat:
+                return default
+            val = stat.get("value")
+            if val is not None:
+                try:
+                    return int(round(float(val)))
+                except (TypeError, ValueError):
+                    pass
+            disp = str(stat.get("displayValue") or "").strip()
+            try:
+                return int(round(float(disp)))
+            except (TypeError, ValueError):
+                return default
+
+        def _stat_float(stat: dict[str, Any] | None, default: float | None = None) -> float | None:
+            if not stat:
+                return default
+            val = stat.get("value")
+            if val is not None:
+                try:
+                    return float(val)
+                except (TypeError, ValueError):
+                    pass
+            disp = str(stat.get("displayValue") or "").strip()
+            if disp in ("", "-", "--", "—"):
+                return 0.0
+            try:
+                return float(disp)
+            except (TypeError, ValueError):
+                return default
+
+        def _stat_text(stat: dict[str, Any] | None, default: str = "") -> str:
+            if not stat:
+                return default
+            return str(stat.get("displayValue") or stat.get("summary") or default).strip()
+
+        by_conf: dict[str, list[dict[str, Any]]] = {"East": [], "West": []}
+        seen_ids: set[int] = set()
+
+        for child in payload.get("children") or []:
+            child_label = f"{child.get('name', '')} {child.get('abbreviation', '')}".lower()
+            child_conf = "East" if "east" in child_label else ("West" if "west" in child_label else "")
+            entries = (child.get("standings") or {}).get("entries") or []
+
+            for entry in entries:
+                espn_team = entry.get("team") or {}
+                nba_team = _resolve_nba_team(espn_team)
+                if not nba_team:
+                    continue
+                team_id = int(nba_team["id"])
+                if team_id in seen_ids:
+                    continue
+                seen_ids.add(team_id)
+
+                conf = self._TEAM_CONFERENCE_BY_ID.get(team_id) or child_conf
+                if conf not in by_conf:
+                    continue
+
+                stats_list = entry.get("stats") or []
+                wins = _stat_int(_find_stat(stats_list, ("wins",), ("w",)), 0)
+                losses = _stat_int(_find_stat(stats_list, ("losses",), ("l",)), 0)
+
+                win_pct_val = _stat_float(_find_stat(stats_list, ("winpercent",), ("pct",)))
+                if win_pct_val is None:
+                    total = wins + losses
+                    win_pct_val = (wins / total) if total > 0 else 0.0
+                win_pct = round(win_pct_val, 3)
+
+                gb_val = _stat_float(_find_stat(stats_list, ("gamesbehind",), ("gb",)))
+                seed = _stat_int(_find_stat(stats_list, ("playoffseed",), ("seed",)), 0)
+
+                streak_stat = _find_stat(stats_list, ("streak",), ("strk",))
+                signed_streak = _stat_int(streak_stat, 0)
+                raw_streak = _stat_text(streak_stat, "")
+                m = re.match(r"^([WL])\s*(\d+)$", raw_streak.upper())
+                if m:
+                    s_type, s_num = m.group(1), int(m.group(2))
+                    str_streak = f"{s_type} {s_num}"
+                    if signed_streak == 0:
+                        signed_streak = s_num if s_type == "W" else -s_num
+                elif signed_streak > 0:
+                    str_streak = f"W {signed_streak}"
+                elif signed_streak < 0:
+                    str_streak = f"L {abs(signed_streak)}"
+                else:
+                    str_streak = ""
+
+                l10 = _stat_text(
+                    _find_stat(stats_list, ("last ten games", "lasttengames"), ("l10",)),
+                    "0-0",
+                )
+                home_rec = _stat_text(_find_stat(stats_list, ("home",), ("home",)), "")
+                road_rec = _stat_text(_find_stat(stats_list, ("road", "away"), ("away", "road")), "")
+
+                by_conf[conf].append({
+                    "TeamID": team_id,
+                    "TeamCity": nba_team["city"],
+                    "TeamName": nba_team["nickname"],
+                    "TeamAbbreviation": nba_team["abbreviation"],
+                    "Conference": conf,
+                    "PlayoffRank": seed,
+                    "WINS": wins,
+                    "LOSSES": losses,
+                    "WinPCT": win_pct,
+                    "ConferenceGamesBack": round(gb_val, 1) if gb_val is not None else None,
+                    "L10": l10,
+                    "CurrentStreak": signed_streak,
+                    "strCurrentStreak": str_streak,
+                    "HOME": home_rec,
+                    "ROAD": road_rec,
+                    "Record": f"{wins}-{losses}",
+                })
+
+        standings_rows: list[dict[str, Any]] = []
+        for conf in ("East", "West"):
+            conf_rows = by_conf[conf]
+            conf_rows.sort(
+                key=lambda r: (
+                    r["PlayoffRank"] if r["PlayoffRank"] > 0 else 99,
+                    -r["WinPCT"],
+                    -r["WINS"],
+                    r["TeamName"],
+                )
+            )
+            leader = conf_rows[0] if conf_rows else None
+            for idx, row in enumerate(conf_rows, start=1):
+                if row["PlayoffRank"] <= 0:
+                    row["PlayoffRank"] = idx
+                if row["ConferenceGamesBack"] is None:
+                    row["ConferenceGamesBack"] = (
+                        round(((leader["WINS"] - row["WINS"]) + (row["LOSSES"] - leader["LOSSES"])) / 2.0, 1)
+                        if leader is not None
+                        else 0.0
+                    )
+                standings_rows.append(row)
+
+        if len(standings_rows) != 30:
+            print(
+                f"[Standings] ESPN returned {len(standings_rows)} teams (expected 30); discarding",
+                flush=True,
+            )
+            return []
+
+        return standings_rows
+
     def get_standings(self, force: bool = False) -> list[dict[str, Any]]:
         """
         Get current league standings with caching.
-        Uses 6-hour cache TTL by default. When ``force=True``, bypasses the 6-hour
-        cache (subject to a short cooldown window to avoid upstream rate limiting)
-        and safely falls back to stale cache if the NBA API fails.
+        Uses 30-minute cache TTL by default. When ``force=True``, bypasses the
+        cache (subject to a short cooldown window) and fetches live official
+        standings with fallback chain:
+        1. ESPN public NBA standings API (real-time, official, no stats.nba.com block)
+        2. NBA Stats API LeagueStandings (short timeout)
+        3. NBA CDN schedule + live scoreboard computation (only if schedule scores are complete)
+        4. Stale SQLite standings cache
         """
         if not force:
             cached = cache_service.get_cached_standings()
@@ -648,35 +1139,46 @@ class NBAService:
                 if age_seconds < cache_service.STANDINGS_FORCE_COOLDOWN_SECONDS:
                     return data
 
+        # 1. Primary: ESPN public NBA standings API.
         try:
-            ls = leaguestandings.LeagueStandings()
+            espn_standings = self._fetch_standings_from_espn()
+            if len(espn_standings) == 30:
+                cache_service.cache_standings(espn_standings)
+                return espn_standings
+        except Exception as e:
+            print(f"[Standings] ESPN fetch failed: {e}, trying Stats API", flush=True)
+
+        # 2. Fallback: Stats API LeagueStandings (short timeout so clients never hang).
+        try:
+            ls = leaguestandings.LeagueStandings(timeout=5)
             data = ls.get_dict()
-            # Parse resultSets
             if 'resultSets' in data and len(data['resultSets']) > 0:
                 result_set = data['resultSets'][0]
                 headers = result_set['headers']
                 row_set = result_set['rowSet']
-                
-                standings = []
-                for row in row_set:
-                    team_data = dict(zip(headers, row))
-                    standings.append(team_data)
-                
-                # Cache the successful result
-                if standings:
+
+                standings = [dict(zip(headers, row)) for row in row_set]
+                if len(standings) == 30:
                     cache_service.cache_standings(standings)
                     return standings
-
-            fallback = cache_service.get_cached_standings_fallback()
-            return fallback if fallback else []
         except Exception as e:
-            # API failed, try stale cache as fallback
-            print(f"[Standings] API failed: {e}, trying fallback cache", flush=True)
-            fallback = cache_service.get_cached_standings_fallback()
-            if fallback:
-                print(f"[Standings] Using fallback cache with {len(fallback)} teams", flush=True)
-                return fallback
-            return []
+            print(f"[Standings] Stats API failed: {e}, trying CDN computation", flush=True)
+
+        # 3. Fallback: compute from NBA CDN schedule + live scoreboard (strictly guarded).
+        try:
+            cdn_standings = self._compute_standings_from_cdn(force=force)
+            if len(cdn_standings) == 30:
+                cache_service.cache_standings(cdn_standings)
+                return cdn_standings
+        except Exception as e:
+            print(f"[Standings] CDN computation failed: {e}, trying fallback cache", flush=True)
+
+        # 4. Last resort: stale cache.
+        fallback = cache_service.get_cached_standings_fallback()
+        if fallback:
+            print(f"[Standings] Using fallback cache with {len(fallback)} teams", flush=True)
+            return fallback
+        return []
 
     def get_team_roster(self, team_id: int) -> dict[str, Any]:
         """

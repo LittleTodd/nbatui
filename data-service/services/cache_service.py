@@ -456,8 +456,8 @@ def get_cached_schedule_fallback(date: str) -> Optional[List[Dict[str, Any]]]:
 
 # ==================== STANDINGS CACHE ====================
 
-STANDINGS_CACHE_TTL_HOURS = 6  # Refresh standings cache every 6 hours
-STANDINGS_FORCE_COOLDOWN_SECONDS = 45  # Protect NBA API from rapid force-refresh clicks
+STANDINGS_CACHE_TTL_HOURS = 0.5  # Refresh standings cache every 30 minutes
+STANDINGS_FORCE_COOLDOWN_SECONDS = 5  # Prevent accidental double-click spam without blocking manual refresh
 
 
 def cache_standings(data: List[Dict[str, Any]]) -> None:

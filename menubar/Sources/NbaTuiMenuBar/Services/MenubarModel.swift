@@ -122,6 +122,8 @@ final class MenubarModel {
     private var cachedDateOrder: [String] = []
     private var hasPrefetchedAdjacentDates: Bool = false
     private var hasLoadedStandings: Bool = false
+    private var lastStandingsLoadedAt: Date? = nil
+    private let standingsStaleInterval: TimeInterval = 15 * 60
     private var hasStarted: Bool = false
     private var wakeObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
@@ -743,12 +745,41 @@ final class MenubarModel {
         }
     }
 
+    private var isStandingsStale: Bool {
+        guard let lastStandingsLoadedAt else { return true }
+        return Date().timeIntervalSince(lastStandingsLoadedAt) >= standingsStaleInterval
+    }
+
     func loadStandingsIfNeeded(force: Bool = false, showLoadingOnDetail: Bool = false) async {
-        if hasLoadedStandings && !force && !standingsByTeamId.isEmpty {
+        if hasLoadedStandings && !force && !standingsByTeamId.isEmpty && !isStandingsStale {
             if showLoadingOnDetail {
                 isLoadingDetail = false
             }
             return
+        }
+
+        if !backendState.isRunning {
+            let ensureResult = await backendSupervisor.ensureBackendRunning(repoPath: repoPath)
+            switch ensureResult {
+            case let .running(owned):
+                backendState = .running(owned: owned)
+            case .needsRepoPath:
+                backendState = .needsRepoPath
+                if showLoadingOnDetail { isLoadingDetail = false }
+                return
+            case let .invalidRepo(path):
+                backendState = .invalidRepo(repoPath: path)
+                if showLoadingOnDetail { isLoadingDetail = false }
+                return
+            case let .missingVenv(path):
+                backendState = .missingVenv(repoPath: path)
+                if showLoadingOnDetail { isLoadingDetail = false }
+                return
+            case let .failed(message):
+                backendState = .offline(message)
+                if showLoadingOnDetail { isLoadingDetail = false }
+                return
+            }
         }
 
         if let existingTask = standingsFetchTask {
@@ -769,13 +800,14 @@ final class MenubarModel {
             do {
                 let entries = try await self.dataClient.fetchStandings(force: force)
                 guard !Task.isCancelled else { return }
-                if !entries.isEmpty || self.standingsByTeamId.isEmpty {
+                if !entries.isEmpty {
                     self.standingsByTeamId = Dictionary(
                         entries.map { ($0.teamId, $0) },
                         uniquingKeysWith: { _, latest in latest }
                     )
+                    self.hasLoadedStandings = true
+                    self.lastStandingsLoadedAt = Date()
                 }
-                self.hasLoadedStandings = true
                 if showLoadingOnDetail {
                     self.detailError = nil
                 }
@@ -805,6 +837,9 @@ final class MenubarModel {
             knownTodayFinalGameIds = currentFinalIds
             defaults.set(todayDateString, forKey: DefaultsKey.standingsSyncedDate)
             defaults.set(Array(currentFinalIds), forKey: DefaultsKey.standingsSyncedFinalIds)
+            if !currentFinalIds.isEmpty {
+                schedulePostGameStandingsRefresh(delaySeconds: 5)
+            }
             return
         }
 
@@ -814,13 +849,13 @@ final class MenubarModel {
         knownTodayFinalGameIds.formUnion(newlyFinished)
         defaults.set(todayDateString, forKey: DefaultsKey.standingsSyncedDate)
         defaults.set(Array(knownTodayFinalGameIds), forKey: DefaultsKey.standingsSyncedFinalIds)
-        schedulePostGameStandingsRefresh()
+        schedulePostGameStandingsRefresh(delaySeconds: 15)
     }
 
-    private func schedulePostGameStandingsRefresh() {
+    private func schedulePostGameStandingsRefresh(delaySeconds: Int = 15) {
         postGameStandingsRefreshTask?.cancel()
         postGameStandingsRefreshTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(15 * 60))
+            try? await Task.sleep(for: .seconds(delaySeconds))
             guard !Task.isCancelled, let self else { return }
             guard self.backendState.isRunning else { return }
             await self.loadStandingsIfNeeded(force: true)
@@ -884,6 +919,7 @@ final class MenubarModel {
         case let .running(owned):
             backendState = .running(owned: owned)
             hasLoadedStandings = false
+            lastStandingsLoadedAt = nil
             await refresh()
             if !standingsByTeamId.isEmpty {
                 await loadStandingsIfNeeded(force: true)
