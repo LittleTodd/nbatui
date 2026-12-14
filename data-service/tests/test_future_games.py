@@ -157,6 +157,123 @@ class FutureGamesTest(unittest.TestCase):
             self.assertEqual(games[0]["homeTeam"]["teamTricode"], "CHA")
             self.assertEqual(games[0]["awayTeam"]["teamTricode"], "WAS")
 
+    def test_past_date_uses_cdn_schedule_final_scores_without_stats_api(self):
+        """Past dates with completed CDN schedule scores do not depend on stats.nba.com."""
+        completed_schedule = [
+            {
+                "gameId": "0022600350",
+                "gameDateTimeUTC": "2026-12-13T00:00:00Z",
+                "gameStatus": 3,
+                "gameStatusText": "Final",
+                "homeTeam": {
+                    "teamId": 1610612738,
+                    "teamName": "Celtics",
+                    "teamCity": "Boston",
+                    "teamTricode": "BOS",
+                    "score": 115,
+                },
+                "awayTeam": {
+                    "teamId": 1610612751,
+                    "teamName": "Nets",
+                    "teamCity": "Brooklyn",
+                    "teamTricode": "BKN",
+                    "score": 105,
+                },
+            }
+        ]
+        with set_timezone("Asia/Tokyo"), mock.patch(
+            "services.timezone_utils.get_local_today", return_value="2026-12-14"
+        ), mock.patch.object(
+            schedule_service, "_fetch_schedule", return_value=completed_schedule
+        ), mock.patch.object(
+            self.service, "_fetch_stats_games", side_effect=AssertionError("Should not call stats API")
+        ):
+            games = self.service.get_games_by_date("2026-12-13")
+            self.assertEqual(len(games), 1)
+            self.assertEqual(games[0]["gameStatus"], 3)
+            self.assertEqual(games[0]["homeTeam"]["score"], 115)
+            self.assertEqual(games[0]["awayTeam"]["score"], 105)
+            self.assertIsNotNone(cache_service.get_cached_games("2026-12-13"))
+
+    def test_past_date_recovers_scores_from_boxscore_when_stats_api_fails(self):
+        """If schedule is stale and stats.nba.com fails, final scores recover from CDN boxscore."""
+        stale_schedule = [
+            {
+                "gameId": "0022600350",
+                "gameDateTimeUTC": "2026-12-13T00:00:00Z",
+                "gameStatus": 1,
+                "gameStatusText": "7:00 pm ET",
+                "homeTeam": {
+                    "teamId": 1610612738,
+                    "teamName": "Celtics",
+                    "teamCity": "Boston",
+                    "teamTricode": "BOS",
+                    "score": 0,
+                },
+                "awayTeam": {
+                    "teamId": 1610612751,
+                    "teamName": "Nets",
+                    "teamCity": "Brooklyn",
+                    "teamTricode": "BKN",
+                    "score": 0,
+                },
+            }
+        ]
+        boxscore_payload = {
+            "gameId": "0022600350",
+            "gameStatus": 3,
+            "gameStatusText": "Final",
+            "period": 4,
+            "homeTeam": {"score": 115},
+            "awayTeam": {"score": 105},
+        }
+        with set_timezone("Asia/Tokyo"), mock.patch(
+            "services.timezone_utils.get_local_today", return_value="2026-12-14"
+        ), mock.patch.object(
+            schedule_service, "_fetch_schedule", return_value=stale_schedule
+        ), mock.patch.object(
+            self.service, "_fetch_stats_games", return_value=[]
+        ), mock.patch.object(
+            self.service, "get_boxscore", return_value=boxscore_payload
+        ):
+            games = self.service.get_games_by_date("2026-12-13")
+            self.assertEqual(len(games), 1)
+            self.assertEqual(games[0]["gameStatus"], 3)
+            self.assertEqual(games[0]["homeTeam"]["score"], 115)
+            self.assertEqual(games[0]["awayTeam"]["score"], 105)
+
+    def test_fallback_to_stale_date_cache_when_all_upstreams_fail(self):
+        """When both schedule index and stats API fail, stale schedule_cache is served."""
+        with set_timezone("Asia/Tokyo"):
+            cache_service.cache_schedule(
+                "2026-12-15",
+                [
+                    {
+                        "gameId": "0022600360",
+                        "gameStatus": 1,
+                        "gameStatusText": "7:00 pm ET",
+                        "homeTeam": {"teamId": 1610612738, "teamTricode": "BOS", "score": 0},
+                        "awayTeam": {"teamId": 1610612764, "teamTricode": "WAS", "score": 0},
+                    }
+                ],
+            )
+            import sqlite3
+            conn = sqlite3.connect(cache_service.CACHE_DB_PATH)
+            conn.execute("UPDATE schedule_cache SET cached_at = '2020-01-01T00:00:00'")
+            conn.commit()
+            conn.close()
+
+            with mock.patch(
+                "services.timezone_utils.get_local_today", return_value="2026-12-14"
+            ), mock.patch.object(
+                schedule_service, "_fetch_schedule", side_effect=RuntimeError("down")
+            ), mock.patch.object(
+                self.service, "_fetch_stats_games", return_value=[]
+            ):
+                games = self.service.get_games_by_date("2026-12-15")
+                self.assertEqual(len(games), 1)
+                self.assertEqual(games[0]["gameId"], "0022600360")
+
 
 if __name__ == "__main__":
     unittest.main()

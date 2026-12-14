@@ -257,6 +257,78 @@ class GetIndexTest(CacheTestCase):
     def test_get_index_for_date_handles_invalid_input(self):
         self.assertIsNone(schedule_service.get_index_for_date("nope"))
 
+    def test_stale_sqlite_schedule_fallback_when_upstream_fails(self):
+        with set_timezone("Asia/Shanghai"):
+            cache_key = f"{schedule_service._CACHE_KEY_PREFIX}2025-26"
+            cache_service.cache_by_key(cache_key, {"games": GAMES}, ttl_hours=2)
+            # Backdate cached_at so normal TTL check expires.
+            conn = sqlite3.connect(cache_service.CACHE_DB_PATH)
+            conn.execute(
+                "UPDATE generic_cache SET cached_at = '2020-01-01T00:00:00' WHERE key = ?",
+                (cache_key,),
+            )
+            conn.commit()
+            conn.close()
+
+            with mock.patch.object(
+                schedule_service, "_fetch_schedule", side_effect=RuntimeError("stats down")
+            ):
+                index = schedule_service.get_index("2025-26")
+                self.assertIsNotNone(index)
+                self.assertEqual(
+                    index.game_ids_for_local_date("2026-01-06"),
+                    {"001", "002", "003", "004"},
+                )
+
+    def test_cdn_schedule_fetch_preserves_scores_and_validates_season(self):
+        cdn_payload = {
+            "leagueSchedule": {
+                "seasonYear": "2026-27",
+                "leagueId": "00",
+                "gameDates": [
+                    {
+                        "gameDate": "12/12/2026 00:00:00",
+                        "games": [
+                            {
+                                "gameId": "0022600350",
+                                "gameDateTimeUTC": "2026-12-13T00:00:00Z",
+                                "gameStatus": 3,
+                                "gameStatusText": "Final",
+                                "homeTeam": {
+                                    "teamId": 1610612738,
+                                    "teamName": "Celtics",
+                                    "teamCity": "Boston",
+                                    "teamTricode": "BOS",
+                                    "score": 115,
+                                },
+                                "awayTeam": {
+                                    "teamId": 1610612751,
+                                    "teamName": "Nets",
+                                    "teamCity": "Brooklyn",
+                                    "teamTricode": "BKN",
+                                    "score": 105,
+                                },
+                            }
+                        ],
+                    }
+                ],
+            }
+        }
+        fake_resp = mock.MagicMock()
+        fake_resp.json.return_value = cdn_payload
+        fake_resp.raise_for_status.return_value = None
+
+        with mock.patch.object(schedule_service.requests, "get", return_value=fake_resp):
+            games = schedule_service._fetch_schedule_from_cdn("2026-27")
+            self.assertIsNotNone(games)
+            self.assertEqual(len(games), 1)
+            self.assertEqual(games[0]["homeTeam"]["score"], 115)
+            self.assertEqual(games[0]["awayTeam"]["score"], 105)
+            self.assertEqual(games[0]["gameStatus"], 3)
+
+            # Historical season mismatch should return None so Stats API can handle it.
+            self.assertIsNone(schedule_service._fetch_schedule_from_cdn("2024-25"))
+
 
 if __name__ == "__main__":
     unittest.main()

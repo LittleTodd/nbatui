@@ -54,7 +54,10 @@ class NBAService:
                 game["localDate"] = target_date
             return games
 
-        is_today = date_str == get_local_today()
+        local_today = get_local_today()
+        is_today = date_str == local_today
+        is_past = date_str < local_today
+        is_future = date_str > local_today
 
         # 1. Cache completed/past dates by LOCAL date. Also check schedule cache for future dates.
         if not is_today:
@@ -105,19 +108,50 @@ class NBAService:
             # when the stats endpoint gives us one.
             et_dates = nba_date_candidates(date_str)
 
-        # 4. Fetch the stats scoreboard for each relevant ET date.
-        games_by_id: dict[str, dict[str, Any]] = {}
-        for et_date in et_dates:
-            try:
-                for game in self._fetch_stats_games(et_date):
-                    games_by_id[game["gameId"]] = game
-            except Exception as e:
-                print(
-                    f"[NBA API] Failed for ET date {et_date} (local {date_str}): {e}",
-                    flush=True,
-                )
+        def _schedule_has_complete_finals(sched: Any, gids: set[str]) -> bool:
+            if sched is None or not gids:
+                return False
+            for gid in gids:
+                s_game = sched.by_game_id.get(gid)
+                if not s_game or int(s_game.get("gameStatus") or 0) != 3:
+                    return False
+                h_score = int((s_game.get("homeTeam") or {}).get("score") or 0)
+                a_score = int((s_game.get("awayTeam") or {}).get("score") or 0)
+                if h_score == 0 and a_score == 0:
+                    return False
+            return True
 
-        # Fallback to schedule index for any missing scheduled games on this local date
+        # For past dates whose schedule entries are not yet marked Final, try one
+        # forced CDN schedule refresh (cooldown-protected) before hitting stats.nba.com.
+        if is_past and schedule is not None and schedule_game_ids and not _schedule_has_complete_finals(schedule, schedule_game_ids):
+            refreshed = schedule_service.get_index_for_date(date_str, force_refresh=True)
+            if refreshed is not None and refreshed.covers(date_str):
+                schedule = refreshed
+                schedule_game_ids = schedule.game_ids_for_local_date(date_str)
+                et_dates = schedule.et_dates_for_local_date(date_str)
+
+        schedule_is_complete = bool(
+            schedule is not None
+            and schedule_game_ids
+            and (is_future or (is_past and _schedule_has_complete_finals(schedule, schedule_game_ids)))
+        )
+
+        # 4. Fetch the stats scoreboard for each relevant ET date only when the
+        # CDN schedule does not already provide complete data for this date.
+        games_by_id: dict[str, dict[str, Any]] = {}
+        if not schedule_is_complete:
+            for et_date in et_dates:
+                try:
+                    for game in self._fetch_stats_games(et_date):
+                        games_by_id[game["gameId"]] = game
+                except Exception as e:
+                    print(
+                        f"[NBA API] Failed for ET date {et_date} (local {date_str}): {e}",
+                        flush=True,
+                    )
+
+        # Populate from schedule index for any games not returned by Stats API
+        # (including future dates and CDN-complete past dates).
         if schedule is not None and schedule_game_ids:
             for gid in schedule_game_ids:
                 if gid not in games_by_id and gid in schedule.by_game_id:
@@ -137,15 +171,15 @@ class NBAService:
 
                     games_by_id[gid] = {
                         "gameId": gid,
-                        "gameStatus": s_game.get("gameStatus") or 1,
+                        "gameStatus": int(s_game.get("gameStatus") or 1),
                         "gameStatusText": s_game.get("gameStatusText") or "",
                         "period": 0,
                         "gameClock": "",
                         "gameTimeUTC": s_game.get("gameDateTimeUTC", ""),
                         "gameDateET": s_game.get("etDate", ""),
                         "localDate": s_game.get("localDate", date_str),
-                        "homeTeam": {**home_team, "score": 0},
-                        "awayTeam": {**away_team, "score": 0},
+                        "homeTeam": {**home_team, "score": int(home_raw.get("score") or 0)},
+                        "awayTeam": {**away_team, "score": int(away_raw.get("score") or 0)},
                     }
 
         games_list = list(games_by_id.values())
@@ -159,6 +193,13 @@ class NBAService:
                 for g in games_list
                 if (g.get("localDate") or date_str) == date_str
             ]
+
+        # If both schedule index and stats API failed completely, fall back to
+        # any stale per-date schedule cache rather than returning an empty off-day.
+        if not games_list and schedule_game_ids is None:
+            stale_date_cache = cache_service.get_cached_schedule_fallback(date_str)
+            if stale_date_cache:
+                return normalize_cached(stale_date_cache, date_str)
 
         # 6. Enrich with exact tip-off times and both calendar dates.
         if schedule is not None:
@@ -174,6 +215,27 @@ class NBAService:
                 game.setdefault("localDate", date_str)
                 if not game.get("gameDateET") and game.get("gameTimeUTC"):
                     game["gameDateET"] = utc_to_et_date(game["gameTimeUTC"])
+
+        # 6b. For past dates where a game is still missing final scores (e.g.
+        # stale schedule + stats.nba.com unreachable), recover via CDN boxscore.
+        if is_past and games_list:
+            for game in games_list:
+                needs_score = (
+                    game.get("gameStatus") != 3
+                    or (
+                        int((game.get("homeTeam") or {}).get("score") or 0) == 0
+                        and int((game.get("awayTeam") or {}).get("score") or 0) == 0
+                    )
+                )
+                if not needs_score:
+                    continue
+                box_data = self.get_boxscore(game["gameId"])
+                if box_data and int(box_data.get("gameStatus") or 0) == 3:
+                    game["gameStatus"] = 3
+                    game["gameStatusText"] = box_data.get("gameStatusText") or "Final"
+                    game["period"] = box_data.get("period", game.get("period", 0))
+                    game["homeTeam"]["score"] = int((box_data.get("homeTeam") or {}).get("score") or 0)
+                    game["awayTeam"]["score"] = int((box_data.get("awayTeam") or {}).get("score") or 0)
 
         # 7. Merge live scores when today's games are in progress.
         has_live_games = any(g.get("gameStatus") == 2 for g in games_list)
@@ -198,7 +260,7 @@ class NBAService:
 
         if all_completed:
             cache_service.cache_games(date_str, games_list)
-        elif all_scheduled:
+        elif all_scheduled and not is_past:
             cache_service.cache_schedule(date_str, games_list)
 
         return games_list
@@ -217,7 +279,7 @@ class NBAService:
         try:
             from nba_api.stats.endpoints import scoreboardv3
 
-            board = scoreboardv3.ScoreboardV3(game_date=et_date, timeout=10)
+            board = scoreboardv3.ScoreboardV3(game_date=et_date, timeout=5)
             data = board.get_dict()
             sb = data.get("scoreboard", {})
             sb_games = sb.get("games", [])
@@ -264,14 +326,14 @@ class NBAService:
                     if et_date < now_et_date:
                         self._fill_scores_from_gamelog(list(games.values()), et_date)
                 return list(games.values())
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[NBA API] ScoreboardV3 failed for {et_date}: {e}", flush=True)
 
         # 2. ScoreboardV2 fallback
         try:
             from nba_api.stats.endpoints import scoreboardv2
 
-            board = scoreboardv2.ScoreboardV2(game_date=et_date, timeout=10)
+            board = scoreboardv2.ScoreboardV2(game_date=et_date, timeout=5)
             data = board.get_dict()
 
             if "resultSets" in data and len(data["resultSets"]) >= 2:

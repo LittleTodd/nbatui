@@ -590,3 +590,23 @@ def get_cached_by_key(key: str, ttl_hours: int = 24) -> Optional[Dict[str, Any]]
     except Exception as e:
         print(f"[Cache] Warning in get_cached_by_key: {e}", flush=True)
         return None
+
+
+def get_cached_by_key_fallback(key: str) -> Optional[Dict[str, Any]]:
+    """
+    Get cached data by key even if stale (ignores TTL).
+    Used as fallback when upstream APIs are unavailable.
+    """
+    try:
+        with get_db() as conn:
+            cursor = conn.execute(
+                'SELECT data FROM generic_cache WHERE key = ?',
+                (key,)
+            )
+            row = cursor.fetchone()
+            if row:
+                return json.loads(row[0])
+            return None
+    except Exception as e:
+        print(f"[Cache] Warning in get_cached_by_key_fallback: {e}", flush=True)
+        return None

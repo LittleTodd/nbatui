@@ -2,7 +2,15 @@
 Season Schedule Index
 ---------------------
 Maps the user's *local* calendar date to exact NBA game IDs using the official
-season schedule (``ScheduleLeagueV2``), which includes real UTC tip-off times.
+season schedule, which includes real UTC tip-off times, statuses, and scores.
+
+Data sources
+------------
+1. NBA public CDN (``cdn.nba.com/static/json/staticData/scheduleLeagueV2.json``):
+   fast, reliable, and continuously updated for the current season.
+2. Stats API (``ScheduleLeagueV2``) fallback for historical seasons or if the
+   CDN is temporarily unreachable.
+3. Stale SQLite cache fallback if both upstream sources are unavailable.
 
 Why this exists
 ---------------
@@ -13,7 +21,8 @@ Europe. The schedule index removes the guesswork: every game has a UTC tip-off
 time, so its local date can be computed exactly.
 
 The index is cached in memory and in SQLite. If the schedule endpoint is
-unavailable, callers fall back to :func:`timezone_utils.nba_date_candidates`.
+unavailable and no cached schedule exists, callers fall back to
+:func:`timezone_utils.nba_date_candidates`.
 """
 from __future__ import annotations
 
@@ -22,14 +31,40 @@ import time
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set
 
+import requests
+
 from . import cache_service
 from .timezone_utils import utc_to_et_date, utc_to_local_date
 
-SCHEDULE_TTL_HOURS = 12
+SCHEDULE_TTL_HOURS = 2
+_STALE_RETRY_SECONDS = 300
+_FORCE_REFRESH_COOLDOWN_SECONDS = 60
 _CACHE_KEY_PREFIX = "season_schedule_v1_"
 
+_CDN_SCHEDULE_URLS = (
+    "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json",
+    "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2_1.json",
+)
+_CDN_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/125.0.0.0 Safari/537.36"
+    ),
+    "Referer": "https://www.nba.com/",
+    "Origin": "https://www.nba.com",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
 _LOCK = threading.Lock()
-_MEMORY: Dict[str, Any] = {"season": None, "built_at": 0.0, "index": None}
+_MEMORY: Dict[str, Any] = {
+    "season": None,
+    "built_at": 0.0,
+    "ttl_seconds": SCHEDULE_TTL_HOURS * 3600,
+    "fetched_at": 0.0,
+    "index": None,
+}
 
 
 def season_for_date(date_str: str) -> str:
@@ -44,8 +79,15 @@ def season_for_date(date_str: str) -> str:
     return f"{start_year}-{str(start_year + 1)[-2:]}"
 
 
+def _coerce_score(value: Any) -> int:
+    try:
+        return int(value) if value is not None else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def _slim_game(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Keep only the fields needed to build the index."""
+    """Keep only the fields needed to build the index and render score fallbacks."""
     game_id = raw.get("gameId")
     tipoff = raw.get("gameDateTimeUTC")
     if not game_id or not tipoff:
@@ -64,23 +106,20 @@ def _slim_game(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "teamName": home.get("teamName"),
             "teamCity": home.get("teamCity"),
             "teamTricode": home.get("teamTricode"),
+            "score": _coerce_score(home.get("score")),
         },
         "awayTeam": {
             "teamId": away.get("teamId"),
             "teamName": away.get("teamName"),
             "teamCity": away.get("teamCity"),
             "teamTricode": away.get("teamTricode"),
+            "score": _coerce_score(away.get("score")),
         },
     }
 
 
-def _fetch_schedule(season: str) -> List[Dict[str, Any]]:
-    """Fetch and slim the official season schedule."""
-    from nba_api.stats.endpoints import scheduleleaguev2
-
-    data = scheduleleaguev2.ScheduleLeagueV2(season=season, timeout=30).get_dict()
+def _extract_games_from_payload(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     game_dates = (data.get("leagueSchedule") or {}).get("gameDates") or []
-
     games: List[Dict[str, Any]] = []
     for game_date in game_dates:
         for raw in game_date.get("games") or []:
@@ -88,6 +127,55 @@ def _fetch_schedule(season: str) -> List[Dict[str, Any]]:
             if slim is not None:
                 games.append(slim)
     return games
+
+
+def _fetch_schedule_from_cdn(season: str) -> Optional[List[Dict[str, Any]]]:
+    """
+    Fetch the official season schedule from NBA's public CDN.
+    Returns None if the CDN is serving a different season or is unreachable.
+    """
+    last_error: Optional[Exception] = None
+    for url in _CDN_SCHEDULE_URLS:
+        try:
+            resp = requests.get(url, headers=_CDN_HEADERS, timeout=15)
+            resp.raise_for_status()
+            data = resp.json()
+            league_schedule = data.get("leagueSchedule") or {}
+
+            league_id = str(league_schedule.get("leagueId") or "00")
+            if league_id != "00":
+                continue
+
+            cdn_season = str(league_schedule.get("seasonYear") or "")
+            if cdn_season and cdn_season != season:
+                # CDN only serves the current season; let Stats API handle historical seasons.
+                return None
+
+            games = _extract_games_from_payload(data)
+            if games:
+                return games
+        except Exception as error:
+            last_error = error
+
+    if last_error is not None:
+        print(f"[Schedule] CDN fetch failed for {season}: {last_error}", flush=True)
+    return None
+
+
+def _fetch_schedule_from_stats(season: str) -> List[Dict[str, Any]]:
+    """Fetch the official season schedule from stats.nba.com."""
+    from nba_api.stats.endpoints import scheduleleaguev2
+
+    data = scheduleleaguev2.ScheduleLeagueV2(season=season, timeout=15).get_dict()
+    return _extract_games_from_payload(data)
+
+
+def _fetch_schedule(season: str) -> List[Dict[str, Any]]:
+    """Fetch and slim the official season schedule (CDN first, Stats API fallback)."""
+    cdn_games = _fetch_schedule_from_cdn(season)
+    if cdn_games:
+        return cdn_games
+    return _fetch_schedule_from_stats(season)
 
 
 class ScheduleIndex:
@@ -164,56 +252,93 @@ def _build_index(season: str, games: List[Dict[str, Any]]) -> ScheduleIndex:
     return ScheduleIndex(season, games)
 
 
-def get_index(season: str) -> Optional[ScheduleIndex]:
+def get_index(season: str, force_refresh: bool = False) -> Optional[ScheduleIndex]:
     """
     Get the schedule index for ``season``, fetching it if needed.
 
-    Returns None when the schedule endpoint is unavailable. Callers should then
-    use the timezone heuristic fallback.
+    Falls back to stale SQLite cache if upstream fetch fails. Returns None only
+    when both upstream and local cache are unavailable.
     """
     global _MEMORY
 
     with _LOCK:
+        now = time.monotonic()
         cached = _MEMORY.get("index")
-        if (
-            cached is not None
-            and _MEMORY.get("season") == season
-            and time.monotonic() - float(_MEMORY.get("built_at") or 0.0)
-            < SCHEDULE_TTL_HOURS * 3600
-        ):
-            return cached  # type: ignore[return-value]
+        same_season = cached is not None and _MEMORY.get("season") == season
+        mem_ttl = float(_MEMORY.get("ttl_seconds") or SCHEDULE_TTL_HOURS * 3600)
+        mem_fresh = same_season and (now - float(_MEMORY.get("built_at") or 0.0) < mem_ttl)
+
+        if mem_fresh:
+            if not force_refresh:
+                return cached  # type: ignore[return-value]
+            if now - float(_MEMORY.get("fetched_at") or 0.0) < _FORCE_REFRESH_COOLDOWN_SECONDS:
+                return cached  # type: ignore[return-value]
 
         cache_key = f"{_CACHE_KEY_PREFIX}{season}"
 
-        stored = cache_service.get_cached_by_key(cache_key, ttl_hours=SCHEDULE_TTL_HOURS)
-        if stored and isinstance(stored.get("games"), list):
-            index = _build_index(season, stored["games"])
-            _MEMORY = {"season": season, "built_at": time.monotonic(), "index": index}
-            return index
+        if not force_refresh:
+            stored = cache_service.get_cached_by_key(cache_key, ttl_hours=SCHEDULE_TTL_HOURS)
+            if stored and isinstance(stored.get("games"), list) and stored["games"]:
+                index = _build_index(season, stored["games"])
+                _MEMORY = {
+                    "season": season,
+                    "built_at": now,
+                    "ttl_seconds": SCHEDULE_TTL_HOURS * 3600,
+                    "fetched_at": 0.0,
+                    "index": index,
+                }
+                return index
 
+        games: List[Dict[str, Any]] = []
         try:
             games = _fetch_schedule(season)
         except Exception as error:
             print(f"[Schedule] Failed to fetch {season} schedule: {error}", flush=True)
-            return None
 
-        if not games:
-            return None
+        if games:
+            cache_service.cache_by_key(
+                cache_key,
+                {"games": games},
+                ttl_hours=SCHEDULE_TTL_HOURS,
+            )
+            index = _build_index(season, games)
+            _MEMORY = {
+                "season": season,
+                "built_at": now,
+                "ttl_seconds": SCHEDULE_TTL_HOURS * 3600,
+                "fetched_at": now,
+                "index": index,
+            }
+            return index
 
-        cache_service.cache_by_key(
-            cache_key,
-            {"games": games},
-            ttl_hours=SCHEDULE_TTL_HOURS,
-        )
-        index = _build_index(season, games)
-        _MEMORY = {"season": season, "built_at": time.monotonic(), "index": index}
-        return index
+        # Upstream failed or returned empty: fall back to stale SQLite cache if present.
+        stale = cache_service.get_cached_by_key_fallback(cache_key)
+        if stale and isinstance(stale.get("games"), list) and stale["games"]:
+            print(
+                f"[Schedule] Using stale cached {season} schedule "
+                f"({len(stale['games'])} games)",
+                flush=True,
+            )
+            index = _build_index(season, stale["games"])
+            _MEMORY = {
+                "season": season,
+                "built_at": now,
+                "ttl_seconds": _STALE_RETRY_SECONDS,
+                "fetched_at": now,
+                "index": index,
+            }
+            return index
+
+        return cached if same_season else None  # type: ignore[return-value]
 
 
-def get_index_for_date(date_str: str) -> Optional[ScheduleIndex]:
+def get_index_for_date(date_str: str, force_refresh: bool = False) -> Optional[ScheduleIndex]:
     """Get the schedule index for the season containing ``date_str``."""
     try:
-        return get_index(season_for_date(date_str))
+        season = season_for_date(date_str)
+        if force_refresh:
+            return get_index(season, force_refresh=True)
+        return get_index(season)
     except (ValueError, TypeError):
         return None
 
@@ -222,7 +347,13 @@ def clear_memory_cache() -> None:
     """Drop the in-memory index (used by tests)."""
     global _MEMORY
     with _LOCK:
-        _MEMORY = {"season": None, "built_at": 0.0, "index": None}
+        _MEMORY = {
+            "season": None,
+            "built_at": 0.0,
+            "ttl_seconds": SCHEDULE_TTL_HOURS * 3600,
+            "fetched_at": 0.0,
+            "index": None,
+        }
 
 
 __all__ = [
