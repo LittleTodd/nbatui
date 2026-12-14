@@ -11,9 +11,22 @@ from . import cache_service, schedule_service
 
 class NBAService:
     """Service for fetching NBA game and team data"""
-    
+
+    _STATS_FAILURE_COOLDOWN_SECONDS = 300
+
     def __init__(self):
         self._teams_cache = None
+        self._stats_api_failed_at: float | None = None
+
+    def _is_stats_api_in_cooldown(self) -> bool:
+        import time
+
+        if self._stats_api_failed_at is None:
+            return False
+        if (time.monotonic() - self._stats_api_failed_at) >= self._STATS_FAILURE_COOLDOWN_SECONDS:
+            self._stats_api_failed_at = None
+            return False
+        return True
     
     def get_today_games(self) -> list[dict[str, Any]]:
         """
@@ -136,19 +149,62 @@ class NBAService:
             and (is_future or (is_past and _schedule_has_complete_finals(schedule, schedule_game_ids)))
         )
 
-        # 4. Fetch the stats scoreboard for each relevant ET date only when the
-        # CDN schedule does not already provide complete data for this date.
+        # Build (home_team_id, away_team_id) -> official NBA gameId lookup when
+        # schedule index covers this date, so ESPN fallback preserves NBA gameIds.
+        nba_game_id_lookup: dict[tuple[int, int], str] = {}
+        if schedule is not None and schedule_game_ids:
+            for gid in schedule_game_ids:
+                s_game = schedule.by_game_id.get(gid)
+                if not s_game:
+                    continue
+                hid = (s_game.get("homeTeam") or {}).get("teamId")
+                aid = (s_game.get("awayTeam") or {}).get("teamId")
+                if hid and aid:
+                    nba_game_id_lookup[(int(hid), int(aid))] = gid
+
+        # 4. Fetch scoreboard for each relevant ET date only when the CDN
+        # schedule does not already provide complete data for this date.
+        # Fallback chain: NBA Stats API (circuit-broken) -> ESPN Scoreboard.
+        import time
+
         games_by_id: dict[str, dict[str, Any]] = {}
         if not schedule_is_complete:
-            for et_date in et_dates:
-                try:
-                    for game in self._fetch_stats_games(et_date):
-                        games_by_id[game["gameId"]] = game
-                except Exception as e:
-                    print(
-                        f"[NBA API] Failed for ET date {et_date} (local {date_str}): {e}",
-                        flush=True,
-                    )
+            if not self._is_stats_api_in_cooldown():
+                stats_succeeded = False
+                for et_date in et_dates:
+                    try:
+                        for game in self._fetch_stats_games(et_date):
+                            games_by_id[game["gameId"]] = game
+                        stats_succeeded = True
+                    except Exception as e:
+                        self._stats_api_failed_at = time.monotonic()
+                        print(
+                            f"[NBA API] Failed for ET date {et_date} (local {date_str}): {e}",
+                            flush=True,
+                        )
+                        break
+                if stats_succeeded:
+                    self._stats_api_failed_at = None
+
+            needs_espn_fallback = (
+                not games_by_id
+                or (
+                    schedule_game_ids is not None
+                    and any(gid not in games_by_id for gid in schedule_game_ids)
+                )
+            )
+            if needs_espn_fallback:
+                for et_date in et_dates:
+                    try:
+                        for game in self._fetch_games_from_espn(
+                            et_date, nba_game_id_lookup=nba_game_id_lookup
+                        ):
+                            games_by_id.setdefault(game["gameId"], game)
+                    except Exception as e:
+                        print(
+                            f"[ESPN Scoreboard] Failed for ET date {et_date} (local {date_str}): {e}",
+                            flush=True,
+                        )
 
         # Populate from schedule index for any games not returned by Stats API
         # (including future dates and CDN-complete past dates).
@@ -904,6 +960,7 @@ class NBAService:
         return standings_rows
 
     _ESPN_STANDINGS_URL = "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings"
+    _ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
     _ESPN_TO_NBA_ABBREV: dict[str, str] = {
         "GS": "GSW",
         "NY": "NYK",
@@ -913,6 +970,147 @@ class NBAService:
         "WSH": "WAS",
         "PHO": "PHX",
     }
+    _ESPN_HEADERS: dict[str, str] = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json",
+    }
+
+    def _resolve_espn_team(self, espn_team: dict[str, Any]) -> dict[str, Any] | None:
+        all_teams = self.get_all_teams()
+        by_tricode = {t["abbreviation"].upper(): t for t in all_teams}
+        by_nickname = {t["nickname"].lower(): t for t in all_teams}
+        by_full_name = {t["full_name"].lower(): t for t in all_teams}
+
+        raw_abbr = str(espn_team.get("abbreviation") or "").upper()
+        mapped_abbr = self._ESPN_TO_NBA_ABBREV.get(raw_abbr, raw_abbr)
+        if mapped_abbr in by_tricode:
+            return by_tricode[mapped_abbr]
+        for key in ("shortDisplayName", "name", "displayName"):
+            val = str(espn_team.get(key) or "").strip().lower()
+            if val in by_nickname:
+                return by_nickname[val]
+            if val in by_full_name:
+                return by_full_name[val]
+        return None
+
+    def _fetch_games_from_espn(
+        self,
+        et_date: str,
+        nba_game_id_lookup: dict[tuple[int, int], str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Fetch one NBA/ET calendar day from ESPN's public scoreboard API.
+        Normalizes teams to canonical NBA IDs/tricodes and attaches official
+        NBA gameIds when ``nba_game_id_lookup`` has a matching matchup.
+        """
+        import re
+        import requests
+        from .timezone_utils import utc_to_et_date, utc_to_local_date
+
+        date_param = et_date.replace("-", "")
+        resp = requests.get(
+            self._ESPN_SCOREBOARD_URL,
+            params={"dates": date_param},
+            headers=self._ESPN_HEADERS,
+            timeout=8,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+
+        games_list: list[dict[str, Any]] = []
+        for event in payload.get("events") or []:
+            competitions = event.get("competitions") or []
+            if not competitions:
+                continue
+            comp = competitions[0]
+            competitors = comp.get("competitors") or []
+            home_comp = next((c for c in competitors if c.get("homeAway") == "home"), None)
+            away_comp = next((c for c in competitors if c.get("homeAway") == "away"), None)
+            if not home_comp or not away_comp:
+                continue
+
+            home_nba = self._resolve_espn_team(home_comp.get("team") or {})
+            away_nba = self._resolve_espn_team(away_comp.get("team") or {})
+            if not home_nba or not away_nba:
+                continue
+
+            home_id = int(home_nba["id"])
+            away_id = int(away_nba["id"])
+            try:
+                home_score = int(home_comp.get("score") or 0)
+            except (TypeError, ValueError):
+                home_score = 0
+            try:
+                away_score = int(away_comp.get("score") or 0)
+            except (TypeError, ValueError):
+                away_score = 0
+
+            status = comp.get("status") or event.get("status") or {}
+            status_type = status.get("type") or {}
+            state = str(status_type.get("state") or "").lower()
+            completed = bool(status_type.get("completed"))
+            if completed or state == "post":
+                game_status = 3
+            elif state == "in":
+                game_status = 2
+            else:
+                game_status = 1
+
+            status_text = str(
+                status_type.get("shortDetail") or status_type.get("description") or ""
+            ).strip()
+            try:
+                period = int(status.get("period") or 0)
+            except (TypeError, ValueError):
+                period = 0
+            game_clock = str(status.get("displayClock") or "").strip()
+
+            raw_utc = str(comp.get("date") or event.get("date") or "").strip()
+            if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$", raw_utc):
+                game_time_utc = raw_utc[:-1] + ":00Z"
+            else:
+                game_time_utc = raw_utc
+
+            game_id = None
+            if nba_game_id_lookup:
+                game_id = nba_game_id_lookup.get((home_id, away_id))
+            if not game_id:
+                espn_id = str(
+                    event.get("id")
+                    or f"{date_param}_{away_nba['abbreviation']}_{home_nba['abbreviation']}"
+                )
+                game_id = f"espn_{espn_id}"
+
+            games_list.append({
+                "gameId": game_id,
+                "gameStatus": game_status,
+                "gameStatusText": status_text,
+                "period": period,
+                "gameClock": game_clock,
+                "gameTimeUTC": game_time_utc,
+                "gameDateET": utc_to_et_date(game_time_utc) if game_time_utc else et_date,
+                "localDate": utc_to_local_date(game_time_utc) if game_time_utc else et_date,
+                "homeTeam": {
+                    "teamId": home_id,
+                    "teamName": home_nba["nickname"],
+                    "teamCity": home_nba["city"],
+                    "teamTricode": home_nba["abbreviation"],
+                    "score": home_score,
+                },
+                "awayTeam": {
+                    "teamId": away_id,
+                    "teamName": away_nba["nickname"],
+                    "teamCity": away_nba["city"],
+                    "teamTricode": away_nba["abbreviation"],
+                    "score": away_score,
+                },
+            })
+
+        return games_list
 
     def _fetch_standings_from_espn(self) -> list[dict[str, Any]]:
         """
