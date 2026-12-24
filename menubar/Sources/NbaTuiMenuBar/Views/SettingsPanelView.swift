@@ -659,7 +659,7 @@ private struct FavoriteTeamMenuButton: View {
 
         let anchorY: CGFloat = view.isFlipped ? (view.bounds.maxY + 4) : -4
         withExtendedLifetime(proxy) {
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchorY), in: view)
+            _ = menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchorY), in: view)
         }
     }
 
