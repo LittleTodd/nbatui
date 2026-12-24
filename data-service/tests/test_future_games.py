@@ -69,7 +69,9 @@ class FutureGamesTest(unittest.TestCase):
     def test_future_games_fallback_to_schedule_when_stats_api_fails(self):
         """When Stats API fails, games are recovered from season schedule index."""
         with set_timezone("Asia/Shanghai"):
-            with mock.patch.object(
+            with mock.patch(
+                "services.timezone_utils.get_local_today", return_value="2026-10-25"
+            ), mock.patch.object(
                 schedule_service, "_fetch_schedule", return_value=SAMPLE_SCHEDULE_GAMES
             ), mock.patch.object(
                 self.service, "_fetch_stats_games", side_effect=Exception("API down")
@@ -234,6 +236,8 @@ class FutureGamesTest(unittest.TestCase):
         ), mock.patch.object(
             self.service, "_fetch_stats_games", return_value=[]
         ), mock.patch.object(
+            self.service, "_fetch_games_from_espn", return_value=[]
+        ), mock.patch.object(
             self.service, "get_boxscore", return_value=boxscore_payload
         ):
             games = self.service.get_games_by_date("2026-12-13")
@@ -322,24 +326,25 @@ class FutureGamesTest(unittest.TestCase):
         mock_resp.json.return_value = espn_payload
         mock_resp.raise_for_status.return_value = None
 
-        with set_timezone("Asia/Tokyo"), mock.patch(
-            "services.timezone_utils.get_local_today", return_value="2026-12-14"
-        ), mock.patch.object(
-            schedule_service, "_fetch_schedule", return_value=stale_schedule
-        ), mock.patch.object(
-            self.service, "_fetch_stats_games", side_effect=RuntimeError("stats down")
-        ), mock.patch("requests.get", return_value=mock_resp):
-            games = self.service.get_games_by_date("2026-12-13")
+        with set_timezone("Asia/Tokyo"):
+            with mock.patch(
+                "services.timezone_utils.get_local_today", return_value="2026-12-14"
+            ), mock.patch.object(
+                schedule_service, "_fetch_schedule", return_value=stale_schedule
+            ), mock.patch.object(
+                self.service, "_fetch_stats_games", side_effect=RuntimeError("stats down")
+            ), mock.patch("requests.get", return_value=mock_resp):
+                games = self.service.get_games_by_date("2026-12-13")
 
-        self.assertEqual(len(games), 1)
-        g = games[0]
-        self.assertEqual(g["gameId"], "0022600351")
-        self.assertEqual(g["gameStatus"], 3)
-        self.assertEqual(g["homeTeam"]["teamTricode"], "SAS")
-        self.assertEqual(g["homeTeam"]["score"], 118)
-        self.assertEqual(g["awayTeam"]["teamTricode"], "GSW")
-        self.assertEqual(g["awayTeam"]["score"], 112)
-        self.assertIsNotNone(cache_service.get_cached_games("2026-12-13"))
+            self.assertEqual(len(games), 1)
+            g = games[0]
+            self.assertEqual(g["gameId"], "0022600351")
+            self.assertEqual(g["gameStatus"], 3)
+            self.assertEqual(g["homeTeam"]["teamTricode"], "SAS")
+            self.assertEqual(g["homeTeam"]["score"], 118)
+            self.assertEqual(g["awayTeam"]["teamTricode"], "GSW")
+            self.assertEqual(g["awayTeam"]["score"], 112)
+            self.assertIsNotNone(cache_service.get_cached_games("2026-12-13"))
 
     def test_espn_scoreboard_fallback_serves_games_when_schedule_and_stats_unavailable(self):
         """When both schedule index and stats API fail, ESPN serves games directly."""
