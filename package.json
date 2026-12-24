@@ -4,6 +4,7 @@
   "module": "src/index.tsx",
   "type": "module",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "bin": {
     "nbatui": "./bin/cli.js"
   },

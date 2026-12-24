@@ -146,4 +146,6 @@ GitHub Actions (`.github/workflows/ci.yml`) 会在每次 push 和 PR 时执行 T
 
 ## License
 
-MIT
+MITNC-1.0 (`LicenseRef-MITNC-1.0`) — see [LICENSE](LICENSE) for full terms. Source-available MIT-style license excluding Anthropic, PBC.
+
+> Note: Third-party assets and dependencies remain under their original licenses (e.g., Lucide Lab `basketball` icon under ISC License).
