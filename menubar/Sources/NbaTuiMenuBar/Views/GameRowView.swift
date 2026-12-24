@@ -222,6 +222,7 @@ struct GameRowView: View {
                 .padding(.vertical, 3.5)
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
             if showsPinButton {
                 pinButton
@@ -823,8 +824,6 @@ private struct HalftimeMarqueeBar: View {
     let isPaused: Bool
     let colorScheme: ColorScheme
 
-    @State private var textWidth: CGFloat = 0
-    @State private var containerWidth: CGFloat = 0
     @State private var accumulatedOffset: CGFloat = 0
     @State private var lastTickDate: Date? = nil
 
@@ -838,54 +837,53 @@ private struct HalftimeMarqueeBar: View {
     }
 
     var body: some View {
-        let needsScroll = textWidth > max(1, containerWidth - 8)
-        let cycleLength = max(1, textWidth + gap)
+        // Render inside Canvas so the marquee has zero SwiftUI child layout width
+        // and can never expand the parent card beyond its grid column.
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused)) { context in
+            Canvas { gfx, size in
+                guard size.width > 1, size.height > 1 else { return }
 
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused || !needsScroll)) { context in
-            ZStack(alignment: .leading) {
-                if needsScroll {
-                    HStack(spacing: gap) {
-                        tickerLabel
-                        tickerLabel
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .offset(x: -accumulatedOffset)
+                let styled = Text(text)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(textColor)
+                let resolved = gfx.resolve(styled)
+                let textWidth = resolved.measure(
+                    in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: size.height)
+                ).width
+                let midY = size.height / 2
+
+                if textWidth > size.width - 4 {
+                    let cycleLength = max(1, textWidth + gap)
+                    let xOffset = accumulatedOffset.truncatingRemainder(dividingBy: cycleLength)
+                    gfx.draw(resolved, at: CGPoint(x: -xOffset, y: midY), anchor: .leading)
+                    gfx.draw(resolved, at: CGPoint(x: -xOffset + cycleLength, y: midY), anchor: .leading)
                 } else {
-                    tickerLabel
-                        .fixedSize(horizontal: true, vertical: false)
+                    gfx.draw(resolved, at: CGPoint(x: 0, y: midY), anchor: .leading)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .clipped()
             .onChange(of: context.date) { _, newDate in
-                guard !isPaused, needsScroll else {
+                guard !isPaused else {
                     lastTickDate = nil
                     return
                 }
                 if let prev = lastTickDate {
                     let dt = min(0.1, max(0, newDate.timeIntervalSince(prev)))
-                    let next = (accumulatedOffset + CGFloat(dt) * speed)
-                        .truncatingRemainder(dividingBy: cycleLength)
-                    accumulatedOffset = next
+                    accumulatedOffset += CGFloat(dt) * speed
                 }
                 lastTickDate = newDate
             }
         }
+        .frame(minWidth: 0, maxWidth: .infinity)
         .frame(height: 13)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { newWidth in
-            if abs(newWidth - containerWidth) > 0.5 {
-                containerWidth = newWidth
-            }
-        }
+        .clipped()
         .mask {
             HStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 14)
+                    .frame(width: 8)
                 Color.black
                 LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 14)
+                    .frame(width: 8)
             }
         }
         .onChange(of: isPaused) { _, paused in
@@ -897,21 +895,6 @@ private struct HalftimeMarqueeBar: View {
             accumulatedOffset = 0
             lastTickDate = nil
         }
-    }
-
-    private var tickerLabel: some View {
-        Text(text)
-            .font(.system(size: 9.5, weight: .medium))
-            .monospacedDigit()
-            .foregroundStyle(textColor)
-            .lineLimit(1)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.width
-            } action: { measured in
-                if abs(measured - textWidth) > 0.5 {
-                    textWidth = measured
-                }
-            }
     }
 }
 
