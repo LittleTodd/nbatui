@@ -86,7 +86,7 @@ struct GameRowView: View {
     }
 
     private var showsStatusColumn: Bool {
-        game.isLive || game.isScheduled || finalExtraLabel != nil
+        game.isLive || game.isScheduled
     }
 
     private var showsPinButton: Bool {
@@ -173,28 +173,57 @@ struct GameRowView: View {
         let awayLeading = game.isLive && game.awayTeam.score > game.homeTeam.score
         let homeLeading = game.isLive && game.homeTeam.score > game.awayTeam.score
         let activeHalftimeText: String? = (isHalftime && !(halftimeTickerText?.isEmpty ?? true)) ? halftimeTickerText : nil
+        let finalOvertimeTag: String? = {
+            guard let extra = finalExtraLabel, !extra.isEmpty else { return nil }
+            return extra
+        }()
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: finalOvertimeTag != nil ? 5 : 6) {
                 VStack(alignment: .leading, spacing: isCompact ? 3 : 4) {
                     teamLine(
                         team: game.awayTeam,
                         isHome: false,
                         isEmphasized: !game.isFinal || awayWon,
                         isWinningScore: awayWon || awayLeading,
-                        score: game.isScheduled ? nil : game.awayTeam.score
+                        score: (game.isScheduled || finalOvertimeTag != nil) ? nil : game.awayTeam.score
                     )
                     teamLine(
                         team: game.homeTeam,
                         isHome: true,
                         isEmphasized: !game.isFinal || homeWon,
                         isWinningScore: homeWon || homeLeading,
-                        score: game.isScheduled ? nil : game.homeTeam.score
+                        score: (game.isScheduled || finalOvertimeTag != nil) ? nil : game.homeTeam.score
                     )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if showsStatusColumn {
+                if let overtimeTag = finalOvertimeTag {
+                    Text(overtimeTag)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.72) : Color.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Rectangle()
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.16) : palette.primaryText.opacity(0.12))
+                        .frame(width: 1, height: isCompact ? 26 : 30)
+
+                    VStack(alignment: .trailing, spacing: isCompact ? 3 : 4) {
+                        scoreView(
+                            score: game.awayTeam.score,
+                            isHome: false,
+                            isEmphasized: !game.isFinal || awayWon,
+                            isWinningScore: awayWon || awayLeading
+                        )
+                        scoreView(
+                            score: game.homeTeam.score,
+                            isHome: true,
+                            isEmphasized: !game.isFinal || homeWon,
+                            isWinningScore: homeWon || homeLeading
+                        )
+                    }
+                } else if showsStatusColumn {
                     Rectangle()
                         .fill(colorScheme == .dark ? Color.white.opacity(0.16) : palette.primaryText.opacity(0.12))
                         .frame(width: 1, height: isCompact ? 26 : 30)
@@ -579,31 +608,45 @@ struct GameRowView: View {
             Spacer(minLength: 4)
 
             if let score {
-                let isFlashing = isHome ? homeScoreFlashing : awayScoreFlashing
-                let resolvedScoreColor: Color = {
-                    if isFlashing { return .orange }
-                    if isWinningScore { return palette.winningScoreColor }
-                    return isEmphasized ? palette.standardScoreColor : palette.secondaryText
-                }()
-
-                Text("\(score)")
-                    .font(typography.score(size: 13.5, weight: .bold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(resolvedScoreColor)
-                    .scaleEffect(isFlashing ? 1.12 : 1.0)
-                    .frame(minWidth: 26, alignment: .trailing)
-                    .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: score)
-                    .overlay(alignment: .topTrailing) {
-                        FloatingScoreDeltaBadge(
-                            event: isHome ? homeScoreDeltaEvent : awayScoreDeltaEvent,
-                            fontSize: 9.5,
-                            riseDistance: 12
-                        )
-                        .offset(x: 2, y: -9)
-                    }
+                scoreView(
+                    score: score,
+                    isHome: isHome,
+                    isEmphasized: isEmphasized,
+                    isWinningScore: isWinningScore
+                )
             }
         }
+    }
+
+    private func scoreView(
+        score: Int,
+        isHome: Bool,
+        isEmphasized: Bool,
+        isWinningScore: Bool
+    ) -> some View {
+        let isFlashing = isHome ? homeScoreFlashing : awayScoreFlashing
+        let resolvedScoreColor: Color = {
+            if isFlashing { return .orange }
+            if isWinningScore { return palette.winningScoreColor }
+            return isEmphasized ? palette.standardScoreColor : palette.secondaryText
+        }()
+
+        return Text("\(score)")
+            .font(typography.score(size: 13.5, weight: .bold))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .foregroundStyle(resolvedScoreColor)
+            .scaleEffect(isFlashing ? 1.12 : 1.0)
+            .frame(minWidth: 26, alignment: .trailing)
+            .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.84), value: score)
+            .overlay(alignment: .topTrailing) {
+                FloatingScoreDeltaBadge(
+                    event: isHome ? homeScoreDeltaEvent : awayScoreDeltaEvent,
+                    fontSize: 9.5,
+                    riseDistance: 12
+                )
+                .offset(x: 2, y: -9)
+            }
     }
 
     private func triggerPinPressAnimation(willPin: Bool) {
@@ -732,12 +775,6 @@ struct GameRowView: View {
                 }
                 .frame(minWidth: 44, alignment: .trailing)
             }
-        } else if let extra = finalExtraLabel, !extra.isEmpty {
-            Text(extra)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(colorScheme == .dark ? Color.primary.opacity(0.72) : Color.secondary)
-                .lineLimit(1)
-                .frame(minWidth: 24, alignment: .center)
         }
     }
 }
