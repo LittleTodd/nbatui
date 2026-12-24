@@ -1,45 +1,55 @@
-# nbatui menubar (macOS, SwiftUI + Liquid Glass)
+# NBA Bar (macOS Menu Bar Companion)
 
-Menubar-only companion to nbatui. It does NOT change the TUI or the FastAPI backend.
+Native macOS 26 (Tahoe) menu bar companion for `nbatui`, built with SwiftUI, AppKit, and Liquid Glass. It talks to the existing FastAPI `data-service` backend without altering the TUI.
 
-- Menubar title: live score of one game (`HOU 98–95 PHX · Q3 4:12`), or the next game today.
-- Popover: today's games, then `Open nbatui` / `Quit`.
-- Settings (gear, inside the popover): favourite-team picker (default: none) and the `nbatui` repo path.
-- Title priority: favourite-team live game > earliest-tipoff live game > favourite-team scheduled game > next scheduled game > `NBA`.
-- Polling: `GET http://127.0.0.1:8765/games/today` every 30 s. No backend changes needed.
-- Backend: the app checks `/health` first. If the backend is already running it attaches (Quit will not kill it). If not, it spawns `<repo>/data-service/venv/bin/python3 main.py` and stops it on Quit.
-- `Open nbatui`: if the backend is already up it runs `bun run start` in Terminal (so `./nbatui` does not `kill -9` port 8765); otherwise it runs `./nbatui`.
+## Features
 
-## Build (no full Xcode)
+- **Micro Scoreboard Status Bar**: Two-row live scoreboard rendered with a minimal Lucide basketball icon and live indicator. Right-click menu provides quick access to Standings, Settings, and Quit.
+- **Dual-Mode Liquid Glass Themes**: Paired **Team-Tinted Prism** (dark) and **Alpine Cobalt** (light) translucent glass palettes.
+- **2-Column Game Grid & Animations**:
+  - Tilted home-team logo watermarks, cursor-tracking specular highlights, subtle 3D card tilt, and pin rebound / border ripple effects.
+  - Directional staggered cascade when switching dates and synchronized shimmer skeleton screens.
+  - Numeric score rolling, score delta badges, lead-change prism tint, 5-minute tip-off spotlight, Canvas-rendered halftime top performers marquee, and OT label alignment.
+  - Off-day empty court scene with a hover-triggered rolling basketball animation.
+- **Matchup Detail View**: Horizontal scoreboard, dynamic rivalry clash glow, quarter momentum wave, starter/bench grouping, two-tab full player stats, and team stats comparison.
+- **Anchored Conference Standings**: Non-activating child panel aligned beneath the main popover showing all 15 teams per conference, with auto-refresh 15 minutes after games end and manual force-refresh.
+- **Settings Panel**: Grouped liquid glass cards with a Favourite Team picker (native `NSMenu` with team logos), Chinese/English language switcher (system auto-detection), Broadcast / Minimal font theme switcher, repo path setting, and manual backend restart.
+- **Adaptive Polling & Local Cache**:
+  - Polls every 60 s during regular play and accelerates to 15 s during official clutch time (with App Nap guard and live boxscore sync).
+  - Restores from local disk snapshot cache on launch for instant rendering.
+  - Checks `/health` first to reuse a running backend; otherwise spawns `<repo>/data-service/venv/bin/python3 main.py` and manages its lifecycle with app launch/quit.
 
-Requires macOS 26 Tahoe (Liquid Glass) and Xcode Command Line Tools only:
+## Build (Xcode Command Line Tools only)
+
+Requires macOS 26 Tahoe and Xcode Command Line Tools:
 
 ```sh
 xcode-select --install
 cd menubar
 swift build -c release --arch arm64
-./Scripts/bundle.sh   # produces dist/NbaTuiMenuBar.app
-open dist/NbaTuiMenuBar.app
+./Scripts/bundle.sh       # produces dist/NBA Bar.app
+open "dist/NBA Bar.app"
 ```
 
-No `.xcodeproj`. The app is unsigned in v1: on first launch use System Settings → Privacy & Security → Open Anyway.
+The app is ad-hoc signed by default: on first launch, go to **System Settings → Privacy & Security → Open Anyway**.
 
-## Release build (GitHub Actions)
+## Release Build (GitHub Actions)
 
-`.github/workflows/release-menubar.yml` runs on `macos-26`, builds and uploads `NbaTuiMenuBar-macos-arm64` (the `.app` + a zip). It only runs when `menubar/**` or the workflow itself changes, or on manual dispatch.
+`.github/workflows/release-menubar.yml` runs on `macos-26` when pushing a `v*` tag or via manual dispatch, producing and uploading `NBA-Bar-macos-arm64.zip`.
 
 ## Layout
 
-```
+```text
 menubar/
-├── Package.swift                  # swift-tools 6.2, .macOS(.v26), no dependencies
-├── AppBundle/Info.plist           # LSUIElement = YES (no Dock icon)
-├── Scripts/bundle.sh              # assemble dist/NbaTuiMenuBar.app, ad-hoc codesign by default
+├── Package.swift                  # swift-tools 6.2, .macOS(.v26), no external deps
+├── AppBundle/                     # Info.plist (LSUIElement = YES) & AppIcon.icns
+├── Scripts/bundle.sh              # Assemble dist/NBA Bar.app
 └── Sources/NbaTuiMenuBar/
-    ├── NbaTuiMenuBarApp.swift     # MenuBarExtra(.window) only
-    ├── Models/                    # GameModels, NBATeams (static 30-team list)
-    ├── Services/                  # NbaDataClient, BackendSupervisor, MenubarModel, GameTimeFormatter
-    └── Views/                     # MenuBarLabel, MenuBarPanel, GameRowView, SettingsPanelView, AppKitMenuButton
+    ├── NbaTuiMenuBarApp.swift     # MenuBarExtra(.window) entry
+    ├── Models/                    # GameModels, BoxScoreModels, NBATeams
+    ├── Services/                  # Client, Supervisor, LocalSnapshotCache, Themes, Language
+    ├── Views/                     # MenuBarLabel, Panel, Cards, Detail, Standings, Settings, Skeletons
+    └── Resources/                 # Fonts, Logos (30 teams SVG), Empty-court & basketball images
 ```
 
 ## Icon

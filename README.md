@@ -5,164 +5,144 @@
 
 ![Screenshot](src/gif/screenshot.png)
 
----
 
-## 🔥 最近更新 | What's New
+## ✨ 最近更新 | What's New
 
-### ✨ 新功能 | New Features
-- **球队详情中心 (Team Detail Hub)**: 在积分榜中选中球队即可查看详细信息，包含：
-  - Select a team in Standings to view detailed info hub:
-  - 🏀 **阵容 (Roster)**: 球员名单及详细数据 (Player list & stats)
-  - 📊 **战绩 (Record)**: 近期比赛结果与赛季排名 (Recent games & rankings)
-  - 🏆 **信息 (Info)**: 球队历史荣誉与背景 (Team history & background)
-- **动画速度调节 (Glitch Speed Control)**: 根据喜好调整界面故障艺术动画的速度。
-  - Adjustable speed settings for UI glitch animations.
+### macOS 原生菜单栏应用：`NBA Bar` (`menubar/`)
+- **双色液态玻璃主题 (Dual-Mode Liquid Glass)**: 适配 macOS 26 Tahoe，内置 **Team-Tinted Prism**（深色）与 **Alpine Cobalt**（浅色）两套玻璃配色方案，支持随系统外观切换。
+- **双行微型记分牌状态栏 (Micro Scoreboard)**: 状态栏实时展示单场焦点比赛比分（含极简篮球图标与 Live 指示灯），右键菜单可快速进入设置、积分榜或退出。
+- **双列赛程与比赛详情 (2-Column Grid & Matchup Detail)**:
+  - 双列卡片布局，倾斜队标水印、悬停光影折射与 3D 微倾、方向性级联切日动画、同步微光骨架屏。
+  - 比分滚动与闪烁提示、浮动分差徽章、领先易主色调过渡、开赛前 5 分钟聚光灯、中场休息 Top Performers 走马灯、OT 加时标签对齐。
+  - 详情页含横向记分牌、宿敌对决动态光效、单节势能波纹图，以及先发/替补分组的双标签完整数据表与球队对比。
+  - 休赛日空球场场景（悬停滚动篮球动画）。
+- **独立锚定积分榜面板 (Anchored Standings Panel)**: 一键展开东西部完整 15 队积分榜，支持手动强制刷新与比赛结束后 15 分钟自动刷新。
+- **设置面板 (Settings)**: 主队选择器（原生菜单显示队标）、中/英文语言切换（自动检测系统语言）、Broadcast / Minimal 字体主题切换、手动重启后端服务。
+- **智能轮询与离线缓存 (Adaptive Polling & Local Snapshot Cache)**: 常规比赛 60s 轮询、官方 Clutch Time 自动提速至 15s（带 App Nap 防护），支持本地磁盘快照秒开并自动复用或托管后端进程。
 
-### 🚀 改进 | Improvements
-- **缓存优化 (Smart Caching)**: 实现了球队详情数据的智能缓存，大幅提升浏览速度。
-  - Implemented smart caching for team details to enhance navigation speed.
-
-### 🐛 修复 | Bug Fixes
-- **数据显示 (Data Display)**: 修复比分和日期的显示问题及 UI 布局微调。
-  - Fixed score, date display issues and minor UI layout tweaks.
-
----
+### 数据服务增强 (`data-service/`)
+- **多源兜底与熔断机制**: 新增 ESPN 比分牌兜底数据源与 stats API 熔断器，降低官方接口限流或故障影响。
+- **积分榜高可用**: 改用 ESPN 主源并增加完整性校验，支持强制刷新（45s 冷却）与旧缓存降级。
+- **赛程稳定性**: 赛季赛程从 NBA CDN 获取，配合旧缓存与比分回退；缩短 TBD 对阵缓存 TTL。
 
 ## 功能 | Features
 
-### 地图视图 | Map View
-- 比赛按实际城市位置显示在 ASCII 美国地图上
-- Games displayed on ASCII US map at actual city locations
-- 进行中的比赛显示绿色闪烁标记
-- Live games show blinking green indicator
-- 支持日期切换浏览历史和未来赛程
-- Navigate between dates for past/future schedules
+### 1. 终端界面 (NBA-TUI)
+- **地图视图 (Map View)**: 比赛按实际城市位置显示在 ASCII 美国地图上，进行中比赛绿色闪烁标记，支持日期切换与按纬度选择比赛。
+- **比赛详情 (Game Detail)**: 按节得分表、球队数据对比、Top 10 球员表现，支持 `1-4`/`Tab` 切换 BoxScore、Live Lineups、Play-by-Play、LeadTracker。
+- **特色观赛组件**:
+  - 决胜时刻模式 (`z/Z` NBA RedZone 自动跳场)
+  - 盲文半场投篮图 (`c` BrailleCourt™ Shot Chart & Heatmap)
+  - 巨星对决格斗面板 (`d` Superstar Duel Showdown HUD)
+  - 复古街机球星卡 (`v` ASCII Holographic Trading Card，`y` 复制到剪贴板)
+- **球队详情中心 (Team Hub)**: 在积分榜选中球队查看完整阵容 (`Roster`)、近期战绩与排名 (`Record`)、历史荣誉 (`Info`)，并内置智能缓存。
+- **动画速度调节 (Glitch Speed Control)**: 自定义故障艺术动画速度。
 
-### 比赛详情 | Game Detail
-- 按节得分表 (Scoring by Quarter)
-- 球队数据对比 (Team Stats Comparison)
-- Top 10 球员表现 (Top 10 Performers)
-
-### 球队中心 | Team Hub
-- 完整阵容名单与球员数据
-- Full roster list with player statistics
-- 赛季战绩走势与近期比赛结果
-- Season record trends & recent game results
-- 球队历史荣誉墙
-- Team history & honors wall
+### 2. macOS 菜单栏应用 (`NBA Bar`)
+- 无需打开终端即可实时关注比分、赛程、单场技术统计与东西部积分榜。
+- 详见 [`menubar/README.md`](menubar/README.md)。
 
 ### 数据源 | Data Sources
-- NBA 官方 API (实时比分、球员统计)
-- NBA Official API (live scores, player stats)
-- Polymarket (预测市场赔率)
-- Polymarket (prediction market odds)
+- NBA Official API / NBA CDN（实时比分、赛程、球员统计）
+- ESPN API（比分牌兜底、积分榜主源）
+- Polymarket（预测市场赔率）
 
----
+## 安装与启动 | Installation & Usage
 
-## 安装 | Installation
-
-### 前置要求 | Prerequisites
-- Python 3.9+
-- Bun (或 Node.js)
-
-### 安装步骤 | Steps
+### 终端应用 (NBA-TUI)
+前置要求：Python 3.9+、Bun（或 Node.js）
 
 ```bash
-# 克隆仓库 | Clone repo
 git clone https://github.com/LittleTodd/nbatui.git
 cd nbatui
 
-# 运行安装脚本 | Run setup script
-./setup.sh
+./setup.sh          # 安装依赖（可选: --force, --auto-install-bun）
+./nbatui            # 启动应用
 ```
 
-可选参数 | Optional flags:
-- `./setup.sh --force`：强制重装 Python/Bun 依赖
-- `./setup.sh --auto-install-bun`：检测到 Bun 缺失时自动安装（适合 CI/非交互环境）
-
----
-
-## 启动 | Usage
+### macOS 菜单栏应用 (NBA Bar)
+前置要求：macOS 26 Tahoe、Xcode Command Line Tools
 
 ```bash
-# 启动应用 | Start app
-./nbatui
+cd menubar
+swift build -c release --arch arm64
+./Scripts/bundle.sh
+open "dist/NBA Bar.app"
 ```
 
----
+也可以直接从 GitHub Actions（`release-menubar.yml`，通过 `v*` 标签触发）下载预构建的 `NBA-Bar-macos-arm64.zip`。首次打开未签名版本时，请在「系统设置 → 隐私与安全性」中点击「仍要打开」。
 
-## 操作 | Controls
+## 操作快捷键 | TUI Controls
 
 | 按键 Key | 功能 Action |
 |----------|-------------|
-| `← / →` | 切换日期 Change date (`t` 回到今天) |
-| `↑ / ↓` | 选择比赛 (按纬度上下切换) Select game |
-| `z / Z` | 决胜时刻模式 (NBA RedZone / Clutch Mode Auto-Hop) |
-| `Enter` | 查看详情 / 选择球员 (View Detail / Focus) |
-| `1 / 2 / 3 / 4` or `Tab` | 详情页工作区 (1:BoxScore, 2:Lineups, 3:PBP, 4:LeadTracker) |
-| `c` | 盲文半场投篮图 (BrailleCourt™ Shot Chart & Heatmap) |
-| `d` | 巨星对决格斗面板 (Superstar Duel Showdown HUD) |
-| `v` | 复古街机球星卡 (ASCII Holographic Trading Card) |
-| `y` | 复制球星卡到系统剪贴板 (OSC 52 Clipboard Export) |
-| `s` | 切换积分榜抽屉 / 文字流仅看得分 (Toggle Standings / Scoring Filter) |
-| `f` | 文字流仅看犯规失误 (Filter Fouls / Turnovers in PBP) |
-| `/` | 搜索球队 (Search Team) |
-| `r` | 刷新数据 (Refresh) |
-| `q / Esc` | 返回/退出 (Back / Quit) |
-
----
+| `← / →` | 切换日期 (`t` 回到今天) |
+| `↑ / ↓` | 选择比赛 (按纬度上下切换) |
+| `z / Z` | 决胜时刻模式 (Clutch Mode Auto-Hop) |
+| `Enter` | 查看详情 / 选择球员 |
+| `1 / 2 / 3 / 4` 或 `Tab` | 详情页工作区 (BoxScore / Lineups / PBP / LeadTracker) |
+| `c` | 盲文半场投篮图 (BrailleCourt™) |
+| `d` | 巨星对决面板 (Superstar Duel HUD) |
+| `v` | 复古街机球星卡 |
+| `y` | 复制球星卡到剪贴板 (OSC 52) |
+| `s` | 切换积分榜抽屉 / 文字流仅看得分 |
+| `f` | 文字流仅看犯规失误 |
+| `/` | 搜索球队 |
+| `r` | 刷新数据 |
+| `q / Esc` | 返回 / 退出 |
 
 ## 技术栈 | Tech Stack
 
 | 组件 Component | 技术 Technology |
 |----------------|-----------------|
-| 前端 Frontend | React + Ink, Zustand, Bun |
-| 后端 Backend | Python FastAPI |
-| 缓存 Cache | SQLite |
-| 数据 Data | nba_api |
-
----
+| TUI 前端 | React + Ink, Zustand, Bun |
+| macOS 菜单栏 | Swift 6.2, SwiftUI, AppKit, Liquid Glass (macOS 26) |
+| 后端服务 | Python FastAPI, SQLite |
+| 数据源 | `nba_api`, NBA CDN, ESPN, Polymarket |
 
 ## 项目结构 | Structure
 
-```
-nba-tui/
-├── src/                    # 前端 React/Ink 代码
-│   ├── components/         # UI 组件
-│   ├── pages/              # 页面 (Map, Detail)
+```text
+nbatui/
+├── src/                    # TUI 前端 React/Ink 代码
+│   ├── components/         # UI 组件 (Map, Charts, Tabs, Cards 等)
+│   ├── pages/              # 页面视图
 │   ├── store/              # Zustand 状态管理
-│   └── services/           # API 客户端
-├── data-service/           # Python 后端
+│   ├── services/           # API 客户端
+│   ├── data/               # 球队配色、坐标与地图数据
+│   └── utils/              # 画布渲染、导航与势能检测工具
+├── data-service/           # Python FastAPI 数据后端
 │   ├── main.py             # FastAPI 入口
-│   ├── services/           # NBA 服务
 │   ├── routers/            # API 路由
-│   └── cache.db            # SQLite 缓存
-├── setup.sh                # 安装脚本
-└── start.sh                # 启动脚本
+│   ├── services/           # NBA / ESPN / 赛程 / 缓存 / Polymarket 服务
+│   └── tests/              # Python 单元测试（供 GitHub Actions CI 使用）
+├── menubar/                # macOS 原生菜单栏应用 (NBA Bar)
+│   ├── Package.swift       # SwiftPM 配置
+│   ├── AppBundle/          # Info.plist 与 AppIcon
+│   ├── Scripts/bundle.sh   # 打包 .app 脚本
+│   └── Sources/            # Models, Services, Views 与 Resources
+├── .github/workflows/      # CI 与 menubar 自动打包发布流程
+├── bin/cli.js              # CLI 入口
+├── setup.sh                # 环境安装脚本
+└── nbatui                  # 启动脚本
 ```
-
----
 
 ## 缓存策略 | Caching
 
-- 已结束比赛的 boxscore 永久缓存
-- Completed game boxscores are cached permanently
-- 进行中比赛使用 Live API 获取实时比分
-- Live games use Live API for real-time scores
+- 已结束比赛的 boxscore 永久缓存。
+- 进行中比赛使用 Live API 实时获取比分（`NBA Bar` 常规 60s / 决胜时刻 15s）。
+- TBD 对阵缩短缓存 TTL；积分榜强制刷新带 45s 冷却与旧缓存回退。
+- `NBA Bar` 额外提供本地磁盘快照缓存，启动时先展示缓存再后台同步。
 
----
-
-## 开发 | Development
+## 开发与测试 | Development
 
 ```bash
-bun run typecheck   # TypeScript 类型检查 / TypeScript typecheck
-bun run test        # Bun 测试 / Bun tests (local, not version-controlled)
-bun run test:py     # Python 单元测试 / Python unit tests
+bun run typecheck   # TypeScript 类型检查
+bun run test        # Bun 本地测试（测试文件不入库）
+bun run test:py     # Python 单元测试（CI 自动运行）
 ```
 
-CI (`.github/workflows/ci.yml`) runs the typecheck and Python tests on every push and pull request.
-
----
+GitHub Actions (`.github/workflows/ci.yml`) 会在每次 push 和 PR 时执行 TypeScript 类型检查与 `data-service/tests/` 单元测试。
 
 ## License
 
