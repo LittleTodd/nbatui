@@ -723,7 +723,15 @@ struct MenuBarPanel: View {
             } else {
                 relative = l10n.updatedHoursAgo(elapsed / 3600)
             }
-            return model.backendState.isRunning ? relative : "\(relative) · \(l10n.t("Offline", "离线"))"
+            if model.backendState.isRunning {
+                return relative
+            }
+            switch model.backendState {
+            case .idle, .starting:
+                return "\(relative) · \(l10n.t("Syncing…", "同步中…"))"
+            default:
+                return "\(relative) · \(l10n.t("Offline", "离线"))"
+            }
         }
         switch model.backendState {
         case .starting, .idle:

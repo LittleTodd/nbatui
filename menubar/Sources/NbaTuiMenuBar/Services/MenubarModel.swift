@@ -115,6 +115,7 @@ final class MenubarModel {
     private var standingsFetchTask: Task<Void, Never>?
     private var standingsFetchIsForced: Bool = false
     private var postGameStandingsRefreshTask: Task<Void, Never>?
+    private var cacheSaveTask: Task<Void, Never>?
     private var knownFinalGamesDate: String = ""
     private var knownTodayFinalGameIds: Set<String> = []
     private var dateLoadSequence: Int = 0
@@ -169,6 +170,7 @@ final class MenubarModel {
             self.repoPath = ""
         }
 
+        restoreFromLocalCache()
         registerLifecycleObservers()
         refreshLaunchAtLoginStatus()
         Task { @MainActor [weak self] in
@@ -247,6 +249,7 @@ final class MenubarModel {
                     let box = try await self.dataClient.fetchBoxScore(gameId: gameId, timeout: 12.0)
                     if let formatted = Self.formatHalftimeTicker(from: box) {
                         self.halftimeTickerByGameId[gameId] = formatted
+                        self.schedulePersistLocalCache()
                     }
                 } catch {
                     // Best-effort lazy halftime ticker; silently skip on transient failure.
@@ -287,6 +290,57 @@ final class MenubarModel {
             if oldest != todayDateString && oldest != selectedDateString {
                 cachedGamesByDate.removeValue(forKey: oldest)
             }
+        }
+        schedulePersistLocalCache()
+    }
+
+    private func restoreFromLocalCache() {
+        guard let snapshot = LocalSnapshotCache.load() else { return }
+
+        var restoredOrder = snapshot.dateOrder.filter { snapshot.gamesByDate[$0] != nil }
+        for key in snapshot.gamesByDate.keys where !restoredOrder.contains(key) {
+            restoredOrder.append(key)
+        }
+        cachedGamesByDate = snapshot.gamesByDate
+        cachedDateOrder = restoredOrder
+
+        if let cachedToday = snapshot.gamesByDate[todayDateString] {
+            todayGames = cachedToday
+            browsedGames = cachedToday
+            let activeHalftimeIds = Set(cachedToday.filter { GameTimeFormatter.isHalftime(for: $0) }.map(\.gameId))
+            halftimeTickerByGameId = snapshot.halftimeTickerByGameId.filter { activeHalftimeIds.contains($0.key) }
+            lastUpdated = snapshot.savedAt
+            rebuildDisplayedSections()
+            updateIconFillProgress()
+        }
+
+        if !snapshot.standings.isEmpty {
+            standingsByTeamId = Dictionary(
+                snapshot.standings.map { ($0.teamId, $0) },
+                uniquingKeysWith: { _, latest in latest }
+            )
+            hasLoadedStandings = true
+            lastStandingsLoadedAt = snapshot.standingsSavedAt
+        }
+    }
+
+    private func makeLocalCacheSnapshot() -> LocalCacheSnapshot {
+        LocalCacheSnapshot(
+            savedAt: lastUpdated ?? Date(),
+            gamesByDate: cachedGamesByDate,
+            dateOrder: cachedDateOrder,
+            standings: Array(standingsByTeamId.values),
+            standingsSavedAt: lastStandingsLoadedAt,
+            halftimeTickerByGameId: halftimeTickerByGameId
+        )
+    }
+
+    private func schedulePersistLocalCache() {
+        cacheSaveTask?.cancel()
+        cacheSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let self else { return }
+            LocalSnapshotCache.saveAsync(self.makeLocalCacheSnapshot())
         }
     }
 
@@ -813,6 +867,7 @@ final class MenubarModel {
                     )
                     self.hasLoadedStandings = true
                     self.lastStandingsLoadedAt = Date()
+                    self.schedulePersistLocalCache()
                 }
                 if showLoadingOnDetail {
                     self.detailError = nil
@@ -1012,7 +1067,7 @@ final class MenubarModel {
 
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.refresh(restartExistingBackend: true)
+            await self.refresh()
 
             while !Task.isCancelled {
                 let interval = self.currentPollingIntervalSeconds
@@ -1321,6 +1376,11 @@ final class MenubarModel {
         standingsFetchTask = nil
         postGameStandingsRefreshTask?.cancel()
         postGameStandingsRefreshTask = nil
+        cacheSaveTask?.cancel()
+        cacheSaveTask = nil
+        if !cachedGamesByDate.isEmpty || !standingsByTeamId.isEmpty {
+            LocalSnapshotCache.saveSync(makeLocalCacheSnapshot())
+        }
 
         if let livePollingActivity {
             ProcessInfo.processInfo.endActivity(livePollingActivity)
