@@ -69,15 +69,23 @@ implementation_plan.md
 walkthrough.md
 *.md
 !README.md
+!menubar/README.md
 
 # Agent
 .agent/
+.jules/
 
-# Test files (user preference: do not version-control tests)
+# Swift / macOS Menu Bar Build
+.build/
+menubar/.build/
+
+# Test & scratch files (do not version-control local tests/scratch scripts)
 *.test.ts
 *.test.tsx
 *.spec.ts
 *.spec.tsx
+test_chart.cjs
+
 # SQLite runtime sidecars
 *.db-wal
 *.db-shm
