@@ -71,9 +71,10 @@ final class MenubarModel {
     var browsedGames: [Game] = []
     var selectedDate: Date
     private(set) var selectedDateString: String
+    private(set) var displayedDateString: String
     private(set) var headerDateText: String
     private(set) var todayDateString: String
-    var isLoadingSelectedDate: Bool = false
+    var isDateLoadPending: Bool = false
 
     private(set) var liveGames: [Game] = []
     private(set) var scheduledGames: [Game] = []
@@ -119,6 +120,7 @@ final class MenubarModel {
     private var knownFinalGamesDate: String = ""
     private var knownTodayFinalGameIds: Set<String> = []
     private var dateLoadSequence: Int = 0
+    private var browsedRefreshSequence: Int = 0
     private var cachedGamesByDate: [String: [Game]] = [:]
     private var cachedDateOrder: [String] = []
     private var hasPrefetchedAdjacentDates: Bool = false
@@ -148,6 +150,7 @@ final class MenubarModel {
         let todayStr = GameTimeFormatter.localDateString(for: today)
         self.selectedDate = today
         self.selectedDateString = todayStr
+        self.displayedDateString = todayStr
         self.headerDateText = GameTimeFormatter.headerDateLabel(for: today, locale: initialLanguage.locale)
         self.todayDateString = todayStr
 
@@ -184,8 +187,12 @@ final class MenubarModel {
         selectedDateString == todayDateString
     }
 
+    var isDisplayingToday: Bool {
+        displayedDateString == todayDateString
+    }
+
     var games: [Game] {
-        isViewingToday ? todayGames : browsedGames
+        isDisplayingToday ? todayGames : browsedGames
     }
 
     var liveGameCount: Int {
@@ -287,7 +294,7 @@ final class MenubarModel {
         let maxCachedDates = 30
         while cachedDateOrder.count > maxCachedDates {
             let oldest = cachedDateOrder.removeFirst()
-            if oldest != todayDateString && oldest != selectedDateString {
+            if oldest != todayDateString && oldest != selectedDateString && oldest != displayedDateString {
                 cachedGamesByDate.removeValue(forKey: oldest)
             }
         }
@@ -559,54 +566,52 @@ final class MenubarModel {
         }
 
         dateLoadSequence += 1
+        browsedRefreshSequence += 1
         let requestSeq = dateLoadSequence
         dateFetchTask?.cancel()
         dateFetchTask = nil
 
         if targetString == todayDateString {
-            if browsedGames != todayGames {
-                browsedGames = todayGames
-            }
-            if isLoadingSelectedDate {
-                isLoadingSelectedDate = false
-            }
-            rebuildDisplayedSections()
+            applyDisplayedDate(todayDateString, games: todayGames)
             return
         }
 
         if let cached = cachedGamesByDate[targetString] {
-            if browsedGames != cached {
-                browsedGames = cached
-            }
-            if isLoadingSelectedDate {
-                isLoadingSelectedDate = false
-            }
-            rebuildDisplayedSections()
+            applyDisplayedDate(targetString, games: cached)
             if cached.contains(where: \.isLive), backendState.isRunning {
                 fetchBrowsedDate(dateString: targetString, sequence: requestSeq, showLoading: false, debounceMs: 0)
             }
             return
         }
 
-        if !browsedGames.isEmpty {
-            browsedGames = []
-        }
-        rebuildDisplayedSections()
-        if !isLoadingSelectedDate {
-            isLoadingSelectedDate = true
+        if !isDateLoadPending {
+            isDateLoadPending = true
         }
         fetchBrowsedDate(dateString: targetString, sequence: requestSeq, showLoading: true, debounceMs: 120)
+    }
+
+    private func applyDisplayedDate(_ dateString: String, games: [Game]) {
+        if browsedGames != games {
+            browsedGames = games
+        }
+        if displayedDateString != dateString {
+            displayedDateString = dateString
+        }
+        if isDateLoadPending {
+            isDateLoadPending = false
+        }
+        rebuildDisplayedSections()
     }
 
     private func fetchBrowsedDate(dateString: String, sequence: Int, showLoading: Bool, debounceMs: Int) {
         dateFetchTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            if showLoading && !self.isLoadingSelectedDate {
-                self.isLoadingSelectedDate = true
+            if showLoading && !self.isDateLoadPending {
+                self.isDateLoadPending = true
             }
             defer {
-                if self.dateLoadSequence == sequence && self.isLoadingSelectedDate {
-                    self.isLoadingSelectedDate = false
+                if self.dateLoadSequence == sequence && self.isDateLoadPending {
+                    self.isDateLoadPending = false
                 }
             }
 
@@ -641,10 +646,7 @@ final class MenubarModel {
                 guard !Task.isCancelled, self.dateLoadSequence == sequence else { return }
                 self.cacheGames(fetched, forDate: dateString)
                 if self.selectedDateString == dateString {
-                    if self.browsedGames != fetched {
-                        self.browsedGames = fetched
-                    }
-                    self.rebuildDisplayedSections()
+                    self.applyDisplayedDate(dateString, games: fetched)
                     self.syncSelectedDetailGame(from: fetched)
                 }
                 if self.statusNotice != nil {
@@ -652,7 +654,10 @@ final class MenubarModel {
                 }
             } catch {
                 guard !Task.isCancelled, self.dateLoadSequence == sequence else { return }
-                self.statusNotice = "Failed to load games for \(dateString): \(error.localizedDescription)"
+                guard self.selectedDateString == dateString else { return }
+                if self.displayedDateString != dateString || !showLoading {
+                    self.statusNotice = "Failed to load games for \(dateString): \(error.localizedDescription)"
+                }
             }
         }
     }
@@ -677,10 +682,8 @@ final class MenubarModel {
                     let fetched = try await self.dataClient.fetchGames(forDate: dateStr, timeout: 20.0)
                     guard !Task.isCancelled else { return }
                     self.cacheGames(fetched, forDate: dateStr)
-                    if self.selectedDateString == dateStr && self.browsedGames != fetched {
-                        self.browsedGames = fetched
-                        self.isLoadingSelectedDate = false
-                        self.rebuildDisplayedSections()
+                    if self.selectedDateString == dateStr {
+                        self.applyDisplayedDate(dateStr, games: fetched)
                     }
                 } catch {
                     // Best-effort background prefetch; ignore transient errors.
@@ -704,8 +707,12 @@ final class MenubarModel {
             let normalizedToday = Calendar.current.startOfDay(for: now)
             selectedDate = normalizedToday
             selectedDateString = currentToday
+            displayedDateString = currentToday
             headerDateText = GameTimeFormatter.headerDateLabel(for: normalizedToday, locale: appLanguage.locale)
             browsedGames = []
+            if isDateLoadPending {
+                isDateLoadPending = false
+            }
             rebuildDisplayedSections()
         }
         return true
@@ -1013,11 +1020,11 @@ final class MenubarModel {
             updateLivePollingActivity()
             trackFinalGamesForStandingsRefresh(todayGames)
         }
-        if didUpdateToday && isViewingToday {
+        if didUpdateToday && isDisplayingToday {
             browsedGames = todayGames
             rebuildDisplayedSections()
         } else if didUpdateBrowsed {
-            cacheGames(browsedGames, forDate: selectedDateString)
+            cacheGames(browsedGames, forDate: displayedDateString)
             rebuildDisplayedSections()
         }
     }
@@ -1167,30 +1174,30 @@ final class MenubarModel {
                 self.pinnedGameId = nil
             }
 
-            if isViewingToday {
-                if browsedGames != fetchedToday {
-                    browsedGames = fetchedToday
-                }
-                if isLoadingSelectedDate {
-                    isLoadingSelectedDate = false
-                }
+            if selectedDateString == todayDateString {
+                applyDisplayedDate(todayDateString, games: fetchedToday)
+                syncSelectedDetailGame(from: fetchedToday)
+            } else if isDisplayingToday {
                 rebuildDisplayedSections()
                 syncSelectedDetailGame(from: fetchedToday)
-            } else if browsedGames.contains(where: \.isLive) {
-                let browsedDateStr = selectedDateString
-                dateLoadSequence += 1
-                let seq = dateLoadSequence
+            } else if !isDateLoadPending,
+                      selectedDateString == displayedDateString,
+                      browsedGames.contains(where: \.isLive) {
+                let browsedDateStr = displayedDateString
+                browsedRefreshSequence += 1
+                let seq = browsedRefreshSequence
                 do {
                     let refreshedBrowsed = try await dataClient.fetchGames(forDate: browsedDateStr, timeout: 25.0)
-                    if dateLoadSequence == seq {
+                    if browsedRefreshSequence == seq,
+                       !isDateLoadPending,
+                       selectedDateString == browsedDateStr,
+                       displayedDateString == browsedDateStr {
                         cacheGames(refreshedBrowsed, forDate: browsedDateStr)
-                        if selectedDateString == browsedDateStr {
-                            if browsedGames != refreshedBrowsed {
-                                browsedGames = refreshedBrowsed
-                            }
-                            rebuildDisplayedSections()
-                            syncSelectedDetailGame(from: refreshedBrowsed)
+                        if browsedGames != refreshedBrowsed {
+                            browsedGames = refreshedBrowsed
                         }
+                        rebuildDisplayedSections()
+                        syncSelectedDetailGame(from: refreshedBrowsed)
                     }
                 } catch {
                     // Keep existing browsed games if background refresh for non-today live date fails.
@@ -1201,7 +1208,7 @@ final class MenubarModel {
             if !hasLoadedOnce {
                 hasLoadedOnce = true
             }
-            if statusNotice != nil {
+            if statusNotice != nil, selectedDateString == displayedDateString {
                 statusNotice = nil
             }
             prefetchAdjacentDatesIfNeeded()
