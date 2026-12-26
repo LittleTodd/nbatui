@@ -4,21 +4,54 @@ import SwiftUI
 struct MenuBarLabel: View {
     let model: MenubarModel
 
-    var body: some View {
-        let image = resolvedMenuBarImage()
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
-        Image(nsImage: image)
-            .renderingMode(image.isTemplate ? .template : .original)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.tickerText ?? "NBA Scores")
+    var body: some View {
+        let clutchActive = isClutchScoreboardActive
+        let shouldPulse = clutchActive && !reduceMotionEnabled
+
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !shouldPulse)) { context in
+            let phaseStep = shouldPulse
+                ? MenuBarScoreboardRenderer.clutchPhaseStep(at: context.date)
+                : nil
+            let image = resolvedMenuBarImage(
+                clutchPulseStep: phaseStep,
+                clutchStaticIndicator: clutchActive && reduceMotionEnabled
+            )
+
+            Image(nsImage: image)
+                .renderingMode(image.isTemplate ? .template : .original)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityLabelText(clutchActive: clutchActive))
+        }
     }
 
-    private func resolvedMenuBarImage() -> NSImage {
+    private var reduceMotionEnabled: Bool {
+        accessibilityReduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private var isClutchScoreboardActive: Bool {
+        model.isAnyClutchLive && model.selectedTickerGame?.isLive == true
+    }
+
+    private func accessibilityLabelText(clutchActive: Bool) -> String {
+        let base = model.tickerText ?? "NBA Scores"
+        guard clutchActive else { return base }
+        let clutch = L10n(model.appLanguage).t("Clutch time", "决胜时刻")
+        return "\(base), \(clutch)"
+    }
+
+    private func resolvedMenuBarImage(
+        clutchPulseStep: Int?,
+        clutchStaticIndicator: Bool
+    ) -> NSImage {
         if let game = model.selectedTickerGame {
             return MenuBarScoreboardRenderer.scoreboardImage(
                 for: game,
                 compact: model.compactTickerEnabled,
-                fontTheme: model.fontTheme
+                fontTheme: model.fontTheme,
+                clutchPulseStep: clutchPulseStep,
+                clutchStaticIndicator: clutchStaticIndicator
             )
         }
 
@@ -33,8 +66,31 @@ struct MenuBarLabel: View {
 enum MenuBarScoreboardRenderer {
     private static let barHeight: CGFloat = 22
     private static let liveAccentColor = NSColor(srgbRed: 1.0, green: 0.353, blue: 0.212, alpha: 1.0)
+    private static let clutchCycleSeconds: TimeInterval = 1.1
+    private static let clutchPhaseSteps: Int = 12
+    private static let liveBarRestWidth: CGFloat = 2.5
+    private static let liveBarPulseWidth: CGFloat = 3.0
     @MainActor private static var cachedImages: [String: NSImage] = [:]
     @MainActor private static var cachedOrder: [String] = []
+
+    static func clutchPhaseStep(at date: Date) -> Int {
+        let elapsed = date.timeIntervalSinceReferenceDate
+        let phase = elapsed.truncatingRemainder(dividingBy: clutchCycleSeconds) / clutchCycleSeconds
+        let step = Int((phase * Double(clutchPhaseSteps)).rounded(.down))
+        return min(max(step, 0), clutchPhaseSteps - 1)
+    }
+
+    /// Lub-dub envelope: two quick beats, then a rest, over a ~1.1s cycle.
+    /// Values are tuned for 12 quantized steps so the double-beat stays distinct.
+    private static let clutchHeartbeatTable: [CGFloat] = [
+        1.00, 0.38, 0.12, 0.84, 0.26, 0.00,
+        0.00, 0.00, 0.00, 0.00, 0.00, 0.00
+    ]
+
+    private static func clutchHeartbeatIntensity(phaseStep: Int) -> CGFloat {
+        let wrapped = ((phaseStep % clutchPhaseSteps) + clutchPhaseSteps) % clutchPhaseSteps
+        return clutchHeartbeatTable[wrapped]
+    }
 
     @MainActor
     static func minimalBasketballWithLiveDot() -> NSImage {
@@ -84,7 +140,9 @@ enum MenuBarScoreboardRenderer {
     static func scoreboardImage(
         for game: Game,
         compact: Bool,
-        fontTheme: AppFontTheme
+        fontTheme: AppFontTheme,
+        clutchPulseStep: Int? = nil,
+        clutchStaticIndicator: Bool = false
     ) -> NSImage {
         let awayCode = game.awayTeam.teamTricode
         let homeCode = game.homeTeam.teamTricode
@@ -99,6 +157,16 @@ enum MenuBarScoreboardRenderer {
             statusLines = tipOff.isEmpty ? [] : [tipOff]
         }
 
+        let appearanceKey = isDarkDrawingAppearance() ? "dark" : "light"
+        let clutchKey: String
+        if game.isLive, clutchStaticIndicator {
+            clutchKey = "clutch-static"
+        } else if game.isLive, let clutchPulseStep {
+            clutchKey = "clutch-\(clutchPulseStep)"
+        } else {
+            clutchKey = "clutch-off"
+        }
+
         let cacheKey = [
             "\(game.gameStatus)",
             awayCode,
@@ -107,7 +175,9 @@ enum MenuBarScoreboardRenderer {
             "\(game.homeTeam.score)",
             statusLines.joined(separator: "|"),
             compact ? "1" : "0",
-            fontTheme.rawValue
+            fontTheme.rawValue,
+            appearanceKey,
+            clutchKey
         ].joined(separator: ":")
 
         if let cached = cachedImages[cacheKey] {
@@ -129,7 +199,9 @@ enum MenuBarScoreboardRenderer {
                 homeScore: game.homeTeam.score,
                 isLive: game.isLive,
                 statusLines: statusLines,
-                fontTheme: fontTheme
+                fontTheme: fontTheme,
+                clutchPulseStep: game.isLive ? clutchPulseStep : nil,
+                clutchStaticIndicator: game.isLive && clutchStaticIndicator
             )
         }
 
@@ -146,7 +218,9 @@ enum MenuBarScoreboardRenderer {
         homeScore: Int,
         isLive: Bool,
         statusLines: [String],
-        fontTheme: AppFontTheme
+        fontTheme: AppFontTheme,
+        clutchPulseStep: Int?,
+        clutchStaticIndicator: Bool
     ) -> NSImage {
         let awayLeads = awayScore > homeScore
         let homeLeads = homeScore > awayScore
@@ -197,8 +271,9 @@ enum MenuBarScoreboardRenderer {
             }.max() ?? 0)
             : 0
 
-        let barWidth: CGFloat = isLive ? 2.5 : 2.0
-        let leftBarInset: CGFloat = barWidth + 4.5
+        // Keep the text origin independent of the animated bar width so scores stay steady.
+        let restBarWidth: CGFloat = isLive ? liveBarRestWidth : 2.0
+        let leftBarInset: CGFloat = restBarWidth + 4.5
         let teamScoreGap: CGFloat = 5.0
         let dividerGap: CGFloat = 5.0
         let dividerWidth: CGFloat = 1.0
@@ -221,13 +296,14 @@ enum MenuBarScoreboardRenderer {
             }
 
             if isLive {
-                let barRect = NSRect(x: 0, y: 3.5, width: barWidth, height: 15.0)
-                let barPath = NSBezierPath(roundedRect: barRect, xRadius: barWidth / 2, yRadius: barWidth / 2)
-                accentColor.setFill()
-                barPath.fill()
+                drawLiveAccentBar(
+                    accentColor: accentColor,
+                    clutchPulseStep: clutchPulseStep,
+                    clutchStaticIndicator: clutchStaticIndicator
+                )
             } else {
-                let barRect = NSRect(x: 0, y: 4.0, width: barWidth, height: 14.0)
-                let barPath = NSBezierPath(roundedRect: barRect, xRadius: barWidth / 2, yRadius: barWidth / 2)
+                let barRect = NSRect(x: 0, y: 4.0, width: restBarWidth, height: 14.0)
+                let barPath = NSBezierPath(roundedRect: barRect, xRadius: restBarWidth / 2, yRadius: restBarWidth / 2)
                 baseInk.withAlphaComponent(0.25).setFill()
                 barPath.fill()
             }
@@ -386,6 +462,63 @@ enum MenuBarScoreboardRenderer {
 
     // MARK: - Appearance & Typography Helpers
 
+    private static func drawLiveAccentBar(
+        accentColor: NSColor,
+        clutchPulseStep: Int?,
+        clutchStaticIndicator: Bool
+    ) {
+        let barWidth: CGFloat
+        let barAlpha: CGFloat
+        let glowAlpha: CGFloat
+
+        if clutchStaticIndicator {
+            barWidth = liveBarPulseWidth
+            barAlpha = 1.0
+            glowAlpha = 0
+        } else if let clutchPulseStep {
+            let intensity = clutchHeartbeatIntensity(phaseStep: clutchPulseStep)
+            barWidth = liveBarRestWidth + (liveBarPulseWidth - liveBarRestWidth) * intensity
+            barAlpha = 0.55 + 0.45 * intensity
+            glowAlpha = 0.35 * intensity
+        } else {
+            barWidth = liveBarRestWidth
+            barAlpha = 1.0
+            glowAlpha = 0
+        }
+
+        // Nudge the bar inward during clutch so the 2 pt glow is not clipped.
+        let barX: CGFloat = (clutchPulseStep != nil || clutchStaticIndicator) ? 1.0 : 0
+        let barRect = NSRect(x: barX, y: 3.5, width: barWidth, height: 15.0)
+        let barPath = NSBezierPath(roundedRect: barRect, xRadius: barWidth / 2, yRadius: barWidth / 2)
+
+        if glowAlpha > 0.01, let context = NSGraphicsContext.current?.cgContext {
+            context.saveGState()
+            context.setShadow(
+                offset: .zero,
+                blur: 2.0,
+                color: accentColor.withAlphaComponent(glowAlpha).cgColor
+            )
+            accentColor.withAlphaComponent(barAlpha).setFill()
+            barPath.fill()
+            context.restoreGState()
+        } else {
+            accentColor.withAlphaComponent(barAlpha).setFill()
+            barPath.fill()
+        }
+
+        if clutchStaticIndicator {
+            let dotSize: CGFloat = 3.0
+            let dotRect = NSRect(
+                x: barX + (barWidth - dotSize) / 2,
+                y: 1.0,
+                width: dotSize,
+                height: dotSize
+            )
+            accentColor.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+        }
+    }
+
     private static func isDarkDrawingAppearance() -> Bool {
         let match = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua])
         return match == .darkAqua
@@ -479,7 +612,7 @@ enum MenuBarScoreboardRenderer {
     private static func cacheImage(_ image: NSImage, forKey key: String) {
         cachedImages[key] = image
         cachedOrder.append(key)
-        let maxEntries = 32
+        let maxEntries = 64
         while cachedOrder.count > maxEntries {
             let evicted = cachedOrder.removeFirst()
             cachedImages.removeValue(forKey: evicted)
