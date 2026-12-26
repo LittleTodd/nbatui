@@ -192,6 +192,11 @@ final class MenubarModel {
         liveGames.count
     }
 
+    /// True when any live game on today's slate is in official NBA clutch time.
+    var isAnyClutchLive: Bool {
+        todayGames.contains { $0.isLive && $0.isClutchTime }
+    }
+
     private func rebuildDisplayedSections() {
         let source = games
         var live: [Game] = []
