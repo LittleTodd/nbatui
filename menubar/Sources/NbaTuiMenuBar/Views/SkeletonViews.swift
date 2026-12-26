@@ -349,3 +349,164 @@ struct BoxScoreSkeletonView: View {
         .clipShape(shape)
     }
 }
+
+// MARK: - Team Hub Skeletons
+
+struct TeamHubOverviewSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            formSkeleton
+            gamelogSkeleton
+            TeamHubRanksSkeleton()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var formSkeleton: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            SkeletonBlock(width: 78, height: 11, cornerRadius: 4)
+            HStack(spacing: 5) {
+                ForEach(0..<10, id: \.self) { _ in
+                    SkeletonBlock(width: 16, height: 16, cornerRadius: 8)
+                }
+                Spacer()
+            }
+        }
+        .padding(12)
+        .background(SkeletonCardChrome(cornerRadius: 12))
+        .skeletonShimmer()
+        .clipShape(shape)
+    }
+
+    private var gamelogSkeleton: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            SkeletonBlock(width: 64, height: 11, cornerRadius: 4)
+            ForEach(0..<6, id: \.self) { _ in
+                HStack(spacing: 8) {
+                    SkeletonBlock(width: 40, height: 10, cornerRadius: 3)
+                    SkeletonBlock(width: 72, height: 10, cornerRadius: 3)
+                    Spacer()
+                    SkeletonBlock(width: 42, height: 10, cornerRadius: 3)
+                    SkeletonBlock(width: 18, height: 14, cornerRadius: 7)
+                    SkeletonBlock(width: 64, height: 9, cornerRadius: 3)
+                }
+            }
+        }
+        .padding(12)
+        .background(SkeletonCardChrome(cornerRadius: 12))
+        .skeletonShimmer()
+        .clipShape(shape)
+    }
+}
+
+struct TeamHubRanksSkeleton: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            SkeletonBlock(width: 78, height: 11, cornerRadius: 4)
+            ForEach(0..<4, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        SkeletonBlock(width: 36, height: 9, cornerRadius: 3)
+                        Spacer()
+                        SkeletonBlock(width: 28, height: 9, cornerRadius: 3)
+                    }
+                    SkeletonBlock(height: 5, cornerRadius: 2.5)
+                }
+            }
+        }
+        .padding(12)
+        .background(SkeletonCardChrome(cornerRadius: 12))
+        .skeletonShimmer()
+        .clipShape(shape)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct TeamHubRosterSkeleton: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let nameWidths: [CGFloat] = [92, 108, 84, 102, 88, 96, 80, 110]
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SkeletonBlock(width: 18, height: 9, cornerRadius: 3)
+                SkeletonBlock(width: 48, height: 9, cornerRadius: 3)
+                Spacer()
+                ForEach(0..<5, id: \.self) { _ in
+                    SkeletonBlock(width: 22, height: 9, cornerRadius: 3)
+                }
+            }
+            ForEach(0..<nameWidths.count, id: \.self) { idx in
+                HStack(spacing: 6) {
+                    SkeletonBlock(width: 16, height: 10, cornerRadius: 3)
+                    SkeletonBlock(width: nameWidths[idx], height: 10, cornerRadius: 3)
+                    Spacer()
+                    ForEach(0..<5, id: \.self) { _ in
+                        SkeletonBlock(width: 22, height: 10, cornerRadius: 3)
+                    }
+                }
+            }
+            SkeletonBlock(width: 180, height: 9, cornerRadius: 3)
+        }
+        .padding(12)
+        .background(SkeletonCardChrome(cornerRadius: 12))
+        .skeletonShimmer()
+        .clipShape(shape)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct TeamHubFranchiseSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            infoGridSkeleton
+            chipsSkeleton(titleWidth: 58, chipCount: 5)
+            chipsSkeleton(titleWidth: 92, chipCount: 4)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var infoGridSkeleton: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            SkeletonBlock(width: 64, height: 11, cornerRadius: 4)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(0..<6, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 5) {
+                        SkeletonBlock(width: 42, height: 8, cornerRadius: 3)
+                        SkeletonBlock(width: 96, height: 11, cornerRadius: 3)
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(12)
+        .background(SkeletonCardChrome(cornerRadius: 12))
+        .skeletonShimmer()
+        .clipShape(shape)
+    }
+
+    private func chipsSkeleton(titleWidth: CGFloat, chipCount: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            SkeletonBlock(width: titleWidth, height: 11, cornerRadius: 4)
+            HStack(spacing: 6) {
+                ForEach(0..<chipCount, id: \.self) { idx in
+                    SkeletonBlock(width: idx.isMultiple(of: 2) ? 54 : 68, height: 20, cornerRadius: 10)
+                }
+                Spacer()
+            }
+        }
+        .padding(12)
+        .background(SkeletonCardChrome(cornerRadius: 12))
+        .skeletonShimmer()
+        .clipShape(shape)
+    }
+}

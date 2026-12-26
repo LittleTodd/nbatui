@@ -83,7 +83,6 @@ final class MenubarModel {
     var hasLoadedOnce: Bool = false
     var isRefreshing: Bool = false
     var isRestartingBackend: Bool = false
-    var showingSettings: Bool = false
     var backendState: BackendState = .idle {
         didSet {
             updateIconFillProgress()
@@ -105,6 +104,39 @@ final class MenubarModel {
     var detailError: String?
     var halftimeTickerByGameId: [String: String] = [:]
     private var halftimeFetchingIds: Set<String> = []
+
+    // MARK: - Panel Navigation
+
+    private(set) var routeStack: [PanelRoute] = [.games]
+    let teamHub: TeamHubStore
+
+    var currentRoute: PanelRoute {
+        routeStack.last ?? .games
+    }
+
+    var showingSettings: Bool {
+        get {
+            if case .settings = currentRoute { return true }
+            return false
+        }
+        set {
+            if newValue {
+                openSettings()
+            } else if showingSettings {
+                popRoute()
+            }
+        }
+    }
+
+    var isShowingTeamHub: Bool {
+        if case .team = currentRoute { return true }
+        return false
+    }
+
+    var isShowingGameDetail: Bool {
+        if case .detail = currentRoute { return true }
+        return false
+    }
 
     private let dataClient: NbaDataClient
     private let backendSupervisor: BackendSupervisor
@@ -138,6 +170,7 @@ final class MenubarModel {
     ) {
         self.dataClient = dataClient
         self.backendSupervisor = backendSupervisor ?? BackendSupervisor(dataClient: dataClient)
+        self.teamHub = TeamHubStore(dataClient: dataClient)
 
         AppFontRegistry.registerBundledFonts()
         let initialLanguage = AppLanguage.storedOrSystem
@@ -711,15 +744,186 @@ final class MenubarModel {
         return true
     }
 
+    // MARK: - Panel Navigation
+
+    func openSettings() {
+        if case .settings = currentRoute { return }
+        routeStack.append(.settings)
+    }
+
+    func popRoute() {
+        guard routeStack.count > 1 else { return }
+        let leaving = routeStack.removeLast()
+        applyRouteAfterPop(leaving: leaving)
+    }
+
+    func setTeamHubTab(_ tab: TeamHubTab) {
+        guard case let .team(team, _) = currentRoute else { return }
+        routeStack[routeStack.count - 1] = .team(team, tab: tab)
+        teamHub.selectedTab = tab
+    }
+
+    func openTeamHub(_ team: TeamRef, tab: TeamHubTab = .overview) {
+        guard team.teamId != 0 else { return }
+
+        if case .settings = currentRoute {
+            routeStack.removeLast()
+        }
+
+        if case let .team(current, _) = currentRoute, current.teamId == team.teamId {
+            setTeamHubTab(tab)
+            return
+        }
+
+        routeStack.append(.team(team, tab: tab))
+        teamHub.select(team, tab: tab)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.ensureBackendReadyForTeamHub()
+            await self.loadStandingsIfNeeded()
+            await self.teamHub.load(team: team)
+        }
+    }
+
+    func openTeamHub(gameTeam: GameTeam, tab: TeamHubTab = .overview) {
+        openTeamHub(TeamRef(gameTeam: gameTeam), tab: tab)
+    }
+
+    func openTeamHub(standing: StandingEntry, tab: TeamHubTab = .overview) {
+        openTeamHub(TeamRef(standing: standing), tab: tab)
+    }
+
+    func retryTeamHubInfo() async {
+        await ensureBackendReadyForTeamHub()
+        await teamHub.retryInfo()
+    }
+
+    func retryTeamHubRoster() async {
+        await ensureBackendReadyForTeamHub()
+        await teamHub.retryRoster()
+    }
+
+    func retryTeamHubGamelog() async {
+        await ensureBackendReadyForTeamHub()
+        await teamHub.retryGamelog()
+    }
+
+    func toggleFavoriteTeam(for team: TeamRef) {
+        let tricode = team.resolvedTricode
+        guard !tricode.isEmpty else { return }
+        if favoriteTeamTricode.caseInsensitiveCompare(tricode) == .orderedSame {
+            favoriteTeamTricode = ""
+        } else {
+            favoriteTeamTricode = tricode
+        }
+    }
+
+    func isFavoriteTeam(_ team: TeamRef) -> Bool {
+        let tricode = team.resolvedTricode
+        guard !tricode.isEmpty, !favoriteTeamTricode.isEmpty else { return false }
+        return favoriteTeamTricode.caseInsensitiveCompare(tricode) == .orderedSame
+    }
+
+    private func applyRouteAfterPop(leaving: PanelRoute) {
+        switch leaving {
+        case .detail:
+            if case .detail = currentRoute {
+                break
+            }
+            if !routeStack.contains(where: { if case .detail = $0 { return true }; return false }) {
+                stopDetailPresentation()
+            }
+        case .team:
+            if !isShowingTeamHub {
+                teamHub.resetVisibleState()
+            }
+        case .settings, .games:
+            break
+        }
+
+        if case let .detail(gameId) = currentRoute {
+            restoreDetailIfNeeded(gameId: gameId)
+        } else if case let .team(team, tab) = currentRoute {
+            teamHub.select(team, tab: tab)
+            Task { @MainActor [weak self] in
+                await self?.teamHub.load(team: team)
+            }
+        }
+    }
+
+    private func restoreDetailIfNeeded(gameId: String) {
+        if selectedDetailGame?.gameId == gameId {
+            if selectedDetailGame?.isScheduled == true {
+                return
+            }
+            if detailBoxScore == nil && !isLoadingDetail, let game = selectedDetailGame {
+                startBoxScorePolling(for: game)
+            }
+            return
+        }
+
+        if let match = games.first(where: { $0.gameId == gameId })
+            ?? todayGames.first(where: { $0.gameId == gameId })
+            ?? browsedGames.first(where: { $0.gameId == gameId }) {
+            selectedDetailGame = match
+            if match.isScheduled {
+                isLoadingDetail = standingsByTeamId.isEmpty
+                Task { @MainActor [weak self] in
+                    await self?.loadStandingsIfNeeded(showLoadingOnDetail: true)
+                }
+            } else {
+                startBoxScorePolling(for: match)
+            }
+        }
+    }
+
+    private func stopDetailPresentation() {
+        detailPollingTask?.cancel()
+        detailPollingTask = nil
+        selectedDetailGame = nil
+        detailBoxScore = nil
+        detailError = nil
+        isLoadingDetail = false
+    }
+
+    @discardableResult
+    private func ensureBackendReadyForTeamHub() async -> Bool {
+        if backendState.isRunning { return true }
+        let ensureResult = await backendSupervisor.ensureBackendRunning(repoPath: repoPath)
+        switch ensureResult {
+        case let .running(owned):
+            backendState = .running(owned: owned)
+            return true
+        case .needsRepoPath:
+            backendState = .needsRepoPath
+        case let .invalidRepo(path):
+            backendState = .invalidRepo(repoPath: path)
+        case let .missingVenv(path):
+            backendState = .missingVenv(repoPath: path)
+        case let .failed(message):
+            backendState = .offline(message)
+        }
+        return false
+    }
+
     // MARK: - Game Detail & Standings (P2-2, P2-4)
 
     func openGameDetail(_ game: Game) {
-        showingSettings = false
+        if case .settings = currentRoute {
+            routeStack.removeLast()
+        }
+
         selectedDetailGame = game
         detailBoxScore = nil
         detailError = nil
         detailPollingTask?.cancel()
         detailPollingTask = nil
+
+        if case .detail = currentRoute {
+            routeStack[routeStack.count - 1] = .detail(gameId: game.gameId)
+        } else {
+            routeStack.append(.detail(gameId: game.gameId))
+        }
 
         if game.isScheduled {
             isLoadingDetail = standingsByTeamId.isEmpty
@@ -733,12 +937,11 @@ final class MenubarModel {
     }
 
     func closeGameDetail() {
-        detailPollingTask?.cancel()
-        detailPollingTask = nil
-        selectedDetailGame = nil
-        detailBoxScore = nil
-        detailError = nil
-        isLoadingDetail = false
+        if case .detail = currentRoute {
+            popRoute()
+            return
+        }
+        stopDetailPresentation()
     }
 
     func retryDetailLoad() {
@@ -930,8 +1133,8 @@ final class MenubarModel {
         }
         let wasScheduled = current.isScheduled
         selectedDetailGame = match
-        if wasScheduled && match.isLive {
-            openGameDetail(match)
+        if wasScheduled && match.isLive, case .detail = currentRoute {
+            startBoxScorePolling(for: match)
         }
     }
 
@@ -1378,6 +1581,7 @@ final class MenubarModel {
         postGameStandingsRefreshTask = nil
         cacheSaveTask?.cancel()
         cacheSaveTask = nil
+        teamHub.resetVisibleState()
         if !cachedGamesByDate.isEmpty || !standingsByTeamId.isEmpty {
             LocalSnapshotCache.saveSync(makeLocalCacheSnapshot())
         }

@@ -48,6 +48,11 @@ final class StandingsWindowController {
             maxHeight: panelMaxHeight,
             onClose: { [weak self] in
                 self?.closeAnimated()
+            },
+            onSelectTeam: { [weak self] entry in
+                model.openTeamHub(standing: entry)
+                self?.bringMainPanelForward()
+                self?.closeAnimated()
             }
         )
 
@@ -114,6 +119,12 @@ final class StandingsWindowController {
             self.detachFromAnchor()
             self.panel?.orderOut(nil)
         }
+    }
+
+    func bringMainPanelForward() {
+        guard let anchor = attachedAnchorWindow else { return }
+        anchor.orderFrontRegardless()
+        anchor.makeKey()
     }
 
     func closeImmediately() {

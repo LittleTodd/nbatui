@@ -221,37 +221,44 @@ struct GameDetailView: View {
         isWinningScore: Bool,
         isHome: Bool
     ) -> some View {
-        VStack(spacing: 5) {
-            TeamLogoView(tricode: team.teamTricode, size: 32)
-                .opacity(isEmphasized ? 1.0 : 0.72)
+        TeamHubEntryButton(
+            tooltip: l10n.t("View team", "查看球队"),
+            accent: AppPalette.prismTintColor(forTricode: team.teamTricode)
+        ) {
+            model.openTeamHub(gameTeam: team)
+        } label: {
+            VStack(spacing: 5) {
+                TeamLogoView(tricode: team.teamTricode, size: 32)
+                    .opacity(isEmphasized ? 1.0 : 0.72)
 
-            Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
-                .font(typography.teamName(size: 11.5, weight: isEmphasized ? .semibold : .medium))
-                .foregroundStyle(isEmphasized ? palette.primaryText : palette.secondaryText)
-                .lineLimit(1)
+                Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
+                    .font(typography.teamName(size: 11.5, weight: isEmphasized ? .semibold : .medium))
+                    .foregroundStyle(isEmphasized ? palette.primaryText : palette.secondaryText)
+                    .lineLimit(1)
 
-            if let score {
-                Text("\(score)")
-                    .font(typography.score(size: 22, weight: .bold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(isWinningScore ? palette.winningScoreColor : (isEmphasized ? palette.primaryText : palette.secondaryText))
-                    .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84), value: score)
-                    .overlay(alignment: .topTrailing) {
-                        FloatingScoreDeltaBadge(
-                            event: isHome ? homeScoreDeltaEvent : awayScoreDeltaEvent,
-                            fontSize: 11,
-                            riseDistance: 16
-                        )
-                        .offset(x: 16, y: -6)
-                    }
-            } else {
-                Text(isHome ? l10n.t("HOME", "主队") : l10n.t("AWAY", "客队"))
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(palette.tertiaryText)
+                if let score {
+                    Text("\(score)")
+                        .font(typography.score(size: 22, weight: .bold))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .foregroundStyle(isWinningScore ? palette.winningScoreColor : (isEmphasized ? palette.primaryText : palette.secondaryText))
+                        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.84), value: score)
+                        .overlay(alignment: .topTrailing) {
+                            FloatingScoreDeltaBadge(
+                                event: isHome ? homeScoreDeltaEvent : awayScoreDeltaEvent,
+                                fontSize: 11,
+                                riseDistance: 16
+                            )
+                            .offset(x: 16, y: -6)
+                        }
+                } else {
+                    Text(isHome ? l10n.t("HOME", "主队") : l10n.t("AWAY", "客队"))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(palette.tertiaryText)
+                }
             }
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -334,49 +341,56 @@ struct GameDetailView: View {
     }
 
     private func standingRow(team: GameTeam, standing: StandingEntry?) -> some View {
-        HStack(spacing: 8) {
-            TeamLogoView(tricode: team.teamTricode, size: 22)
+        TeamHubEntryButton(
+            tooltip: l10n.t("View team", "查看球队"),
+            accent: AppPalette.prismTintColor(forTricode: team.teamTricode)
+        ) {
+            model.openTeamHub(gameTeam: team)
+        } label: {
+            HStack(spacing: 8) {
+                TeamLogoView(tricode: team.teamTricode, size: 22)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
-                        .font(.system(.caption, design: .rounded, weight: .bold))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(shortTeamName(name: team.teamName, city: team.teamCity, tricode: team.teamTricode))
+                            .font(.system(.caption, design: .rounded, weight: .bold))
+                        if let standing {
+                            Text(standing.recordText)
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                            if let rank = standing.conferenceRankText {
+                                Text("(\(rank))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text(l10n.t("Record unavailable", "暂无战绩"))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     if let standing {
-                        Text(standing.recordText)
-                            .font(.caption.weight(.semibold))
-                            .monospacedDigit()
-                        if let rank = standing.conferenceRankText {
-                            Text("(\(rank))")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            if !standing.l10.isEmpty {
+                                Text("\(l10n.t("L10", "近10")) \(standing.l10)")
+                                    .font(.caption2)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !standing.currentStreak.isEmpty {
+                                let isWinStreak = standing.currentStreak.uppercased().hasPrefix("W")
+                                Text("\(l10n.t("Streak", "连势")) \(standing.currentStreak)")
+                                    .font(.caption2.weight(.medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(isWinStreak ? .green : .red)
+                            }
                         }
-                    } else {
-                        Text(l10n.t("Record unavailable", "暂无战绩"))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                 }
 
-                if let standing {
-                    HStack(spacing: 8) {
-                        if !standing.l10.isEmpty {
-                            Text("\(l10n.t("L10", "近10")) \(standing.l10)")
-                                .font(.caption2)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        if !standing.currentStreak.isEmpty {
-                            let isWinStreak = standing.currentStreak.uppercased().hasPrefix("W")
-                            Text("\(l10n.t("Streak", "连势")) \(standing.currentStreak)")
-                                .font(.caption2.weight(.medium))
-                                .monospacedDigit()
-                                .foregroundStyle(isWinStreak ? .green : .red)
-                        }
-                    }
-                }
+                Spacer()
             }
-
-            Spacer()
         }
     }
 
@@ -867,7 +881,7 @@ struct GameDetailView: View {
                 .controlSize(.small)
 
                 Button(l10n.t("Back", "返回")) {
-                    model.closeGameDetail()
+                    model.popRoute()
                 }
                 .controlSize(.small)
             }
@@ -939,6 +953,38 @@ struct GameDetailView: View {
             ),
             lineWidth: 1
         )
+    }
+}
+
+private struct TeamHubEntryButton<Label: View>: View {
+    let tooltip: String
+    let accent: Color
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(accent.opacity(isHovered ? 0.10 : 0.0))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(accent.opacity(isHovered ? 0.55 : 0.0), lineWidth: 1.15)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .help(tooltip)
     }
 }
 

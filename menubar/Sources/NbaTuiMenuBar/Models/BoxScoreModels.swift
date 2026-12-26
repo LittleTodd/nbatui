@@ -1,6 +1,6 @@
 import Foundation
 
-private extension KeyedDecodingContainer {
+extension KeyedDecodingContainer {
     func decodeFlexibleString(forKeys keys: [Key], default defaultValue: String = "") -> String {
         for key in keys {
             if let str = try? decodeIfPresent(String.self, forKey: key) {
@@ -41,6 +41,50 @@ private extension KeyedDecodingContainer {
         }
         if let str = try? decodeIfPresent(String.self, forKey: key) {
             return Double(str.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return nil
+    }
+
+    func decodeFlexibleStringIfPresent(forKeys keys: [Key]) -> String? {
+        for key in keys {
+            if let str = try? decodeIfPresent(String.self, forKey: key) {
+                let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+            if let intVal = try? decodeIfPresent(Int.self, forKey: key) {
+                return String(intVal)
+            }
+            if let doubleVal = try? decodeIfPresent(Double.self, forKey: key) {
+                if doubleVal.rounded() == doubleVal {
+                    return String(Int(doubleVal))
+                }
+                return String(doubleVal)
+            }
+        }
+        return nil
+    }
+
+    func decodeFlexibleIntIfPresent(forKeys keys: [Key]) -> Int? {
+        for key in keys {
+            if let intVal = try? decodeIfPresent(Int.self, forKey: key) {
+                return intVal
+            }
+            if let doubleVal = try? decodeIfPresent(Double.self, forKey: key) {
+                return Int(doubleVal)
+            }
+            if let str = try? decodeIfPresent(String.self, forKey: key),
+               let parsed = Int(str.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                return parsed
+            }
+        }
+        return nil
+    }
+
+    func decodeFlexibleDoubleIfPresent(forKeys keys: [Key]) -> Double? {
+        for key in keys {
+            if let value = decodeFlexibleDoubleIfPresent(forKey: key) {
+                return value
+            }
         }
         return nil
     }
@@ -293,11 +337,24 @@ struct StandingEntry: Codable, Sendable, Equatable, Identifiable {
     let losses: Int
     let l10: String
     let currentStreak: String
+    let homeRecord: String
+    let roadRecord: String
+    let division: String
+    let divisionRank: Int
 
     var id: Int { teamId }
 
     var recordText: String {
         "\(wins)-\(losses)"
+    }
+
+    var divisionRankText: String? {
+        guard divisionRank > 0 else { return nil }
+        let trimmedDivision = division.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedDivision.isEmpty {
+            return "#\(divisionRank)"
+        }
+        return "#\(divisionRank) \(trimmedDivision)"
     }
 
     var conferenceRankText: String? {
@@ -337,6 +394,16 @@ struct StandingEntry: Codable, Sendable, Equatable, Identifiable {
         case l10Lower = "l10"
         case strCurrentStreak
         case currentStreak
+        case homeUpper = "HOME"
+        case homeRecordCamel = "homeRecord"
+        case homeRecordTitle = "HomeRecord"
+        case roadUpper = "ROAD"
+        case roadRecordCamel = "roadRecord"
+        case roadRecordTitle = "RoadRecord"
+        case divisionUpper = "Division"
+        case divisionCamel = "division"
+        case divisionRankUpper = "DivisionRank"
+        case divisionRankCamel = "divisionRank"
     }
 
     init(from decoder: Decoder) throws {
@@ -351,6 +418,10 @@ struct StandingEntry: Codable, Sendable, Equatable, Identifiable {
         self.losses = container.decodeFlexibleInt(forKeys: [.lossesUpper, .lossesTitle, .lossesCamel])
         self.l10 = container.decodeFlexibleString(forKeys: [.l10Upper, .l10Lower])
         self.currentStreak = container.decodeFlexibleString(forKeys: [.strCurrentStreak, .currentStreak])
+        self.homeRecord = container.decodeFlexibleString(forKeys: [.homeUpper, .homeRecordCamel, .homeRecordTitle])
+        self.roadRecord = container.decodeFlexibleString(forKeys: [.roadUpper, .roadRecordCamel, .roadRecordTitle])
+        self.division = container.decodeFlexibleString(forKeys: [.divisionUpper, .divisionCamel])
+        self.divisionRank = container.decodeFlexibleInt(forKeys: [.divisionRankUpper, .divisionRankCamel])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -365,6 +436,10 @@ struct StandingEntry: Codable, Sendable, Equatable, Identifiable {
         try container.encode(losses, forKey: .lossesUpper)
         try container.encode(l10, forKey: .l10Upper)
         try container.encode(currentStreak, forKey: .strCurrentStreak)
+        try container.encode(homeRecord, forKey: .homeUpper)
+        try container.encode(roadRecord, forKey: .roadUpper)
+        try container.encode(division, forKey: .divisionUpper)
+        try container.encode(divisionRank, forKey: .divisionRankUpper)
     }
 }
 

@@ -18,6 +18,7 @@ struct StandingsView: View {
     @Bindable var presentationState: StandingsPresentationState
     var maxHeight: CGFloat = 560
     var onClose: () -> Void
+    var onSelectTeam: ((StandingEntry) -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -357,6 +358,12 @@ struct StandingsView: View {
                 )
                 .padding(.horizontal, 4)
         )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onSelectTeam?(entry)
+        }
+        .pointerStyle(.link)
+        .help(l10n.t("View team", "查看球队"))
     }
 
     private func cutoffDivider(label: String) -> some View {
