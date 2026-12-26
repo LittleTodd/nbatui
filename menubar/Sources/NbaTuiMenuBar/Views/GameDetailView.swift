@@ -87,7 +87,7 @@ struct GameDetailView: View {
         )
 
         let isBoxScore = !game.isScheduled && (model.detailBoxScore != nil || model.isLoadingDetail)
-        let resolvedHeight: CGFloat = isBoxScore ? 460 : 250
+        let resolvedHeight: CGFloat = isBoxScore ? 500 : 250
         let scrollBottomPadding: CGFloat = isBoxScore ? 18 : 2
 
         ScrollView {
@@ -448,7 +448,26 @@ struct GameDetailView: View {
                 isWinner: box.gameStatus == 3 && box.homeTeam.score > box.awayTeam.score
             )
 
-            if cumulativeDiffs.count >= 2 {
+            if let curve = model.detailScoreCurve, curve.count >= 2 {
+                Divider()
+                    .opacity(colorScheme == .dark ? 0.35 : 0.55)
+                    .padding(.top, 2)
+
+                ScoreCurveWaveView(
+                    points: curve,
+                    awayTricode: box.awayTeam.teamTricode,
+                    homeTricode: box.homeTeam.teamTricode,
+                    awayColor: prismPair.away,
+                    homeColor: prismPair.home,
+                    title: l10n.t("Momentum", "分差走势"),
+                    evenLabel: l10n.t("Even", "平局"),
+                    isLive: box.gameStatus == 2,
+                    currentPeriod: box.period,
+                    gameClock: box.gameClock,
+                    colorScheme: colorScheme,
+                    reduceMotion: reduceMotion
+                )
+            } else if cumulativeDiffs.count >= 2 {
                 Divider()
                     .opacity(colorScheme == .dark ? 0.35 : 0.55)
                     .padding(.top, 2)
@@ -1043,6 +1062,463 @@ private struct RivalryClashBackdrop: View {
             }
         }
         .clipShape(shape)
+    }
+}
+
+// MARK: - Play-by-Play Score Curve Chart
+
+private struct ScoreCurveWaveView: View {
+    let points: [ScoreCurvePoint]
+    let awayTricode: String
+    let homeTricode: String
+    let awayColor: Color
+    let homeColor: Color
+    let title: String
+    let evenLabel: String
+    let isLive: Bool
+    let currentPeriod: Int
+    let gameClock: String
+    let colorScheme: ColorScheme
+    let reduceMotion: Bool
+
+    @State private var revealProgress: CGFloat = 0
+    @State private var dotPopped: Bool = false
+    @State private var hoverX: CGFloat? = nil
+
+    private let plotHeight: CGFloat = 64
+    private let axisHeight: CGFloat = 10
+    private let regulationPeriodSeconds: Double = 720
+    private let overtimePeriodSeconds: Double = 300
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    private var plottedPoints: [ScoreCurvePoint] {
+        var result = points
+        let origin = ScoreCurvePoint(time: 0, homeScore: 0, awayScore: 0, period: 1)
+        if let first = result.first {
+            if first.time > 0.05 || first.homeScore != 0 || first.awayScore != 0 {
+                result.insert(origin, at: 0)
+            }
+        } else {
+            result = [origin]
+        }
+        return result
+    }
+
+    private var latestPoint: ScoreCurvePoint {
+        plottedPoints.last ?? ScoreCurvePoint(time: 0, homeScore: 0, awayScore: 0, period: 1)
+    }
+
+    private var latestDiff: Int { latestPoint.diff }
+
+    private var maxPeriod: Int {
+        max(4, currentPeriod, plottedPoints.map(\.period).max() ?? 4)
+    }
+
+    private var totalGameSeconds: Double {
+        (4.0 * regulationPeriodSeconds) + Double(max(0, maxPeriod - 4)) * overtimePeriodSeconds
+    }
+
+    private var liveElapsedProgress: Double? {
+        guard isLive, currentPeriod > 0 else { return nil }
+        let remaining = GameTimeFormatter.remainingClockSeconds(from: gameClock)
+            ?? (currentPeriod > 4 ? overtimePeriodSeconds : regulationPeriodSeconds)
+        let elapsed: Double
+        if currentPeriod <= 4 {
+            elapsed = Double(currentPeriod - 1) * regulationPeriodSeconds
+                + max(0.0, regulationPeriodSeconds - remaining)
+        } else {
+            elapsed = (4.0 * regulationPeriodSeconds)
+                + Double(currentPeriod - 5) * overtimePeriodSeconds
+                + max(0.0, overtimePeriodSeconds - remaining)
+        }
+        guard totalGameSeconds > 0 else { return nil }
+        return min(100.0, max(0.0, (elapsed / totalGameSeconds) * 100.0))
+    }
+
+    private var displayEndProgress: Double {
+        let lastTime = latestPoint.time
+        if let liveElapsedProgress {
+            return max(lastTime, liveElapsedProgress)
+        }
+        return lastTime
+    }
+
+    private var leadBadgeText: String {
+        if latestDiff > 0 {
+            return "\(awayTricode) +\(latestDiff)"
+        } else if latestDiff < 0 {
+            return "\(homeTricode) +\(abs(latestDiff))"
+        }
+        return evenLabel
+    }
+
+    private var leadBadgeColor: Color {
+        if latestDiff > 0 { return awayColor }
+        if latestDiff < 0 { return homeColor }
+        return .secondary
+    }
+
+    private var maxLeadBadgeText: String? {
+        let diffs = plottedPoints.map(\.diff)
+        let maxAwayLead = max(0, diffs.max() ?? 0)
+        let maxHomeLead = max(0, -(diffs.min() ?? 0))
+        var parts: [String] = []
+        if maxAwayLead > 0 {
+            parts.append("\(awayTricode) +\(maxAwayLead)")
+        }
+        if maxHomeLead > 0 {
+            parts.append("\(homeTricode) +\(maxHomeLead)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var periodSpans: [PeriodSpan] {
+        var spans: [PeriodSpan] = []
+        let total = max(totalGameSeconds, 1)
+        for period in 1...maxPeriod {
+            let startSeconds: Double
+            let duration: Double
+            if period <= 4 {
+                startSeconds = Double(period - 1) * regulationPeriodSeconds
+                duration = regulationPeriodSeconds
+            } else {
+                startSeconds = (4.0 * regulationPeriodSeconds) + Double(period - 5) * overtimePeriodSeconds
+                duration = overtimePeriodSeconds
+            }
+            let start = (startSeconds / total) * 100.0
+            let end = min(100.0, ((startSeconds + duration) / total) * 100.0)
+            spans.append(
+                PeriodSpan(
+                    period: period,
+                    start: start,
+                    end: end,
+                    label: periodLabel(for: period)
+                )
+            )
+        }
+        return spans
+    }
+
+    var body: some View {
+        let effectiveReveal: CGFloat = reduceMotion ? 1.0 : revealProgress
+        let effectiveDotPop: Bool = reduceMotion || dotPopped
+        let maxAbsDiff = max(6, plottedPoints.map { abs($0.diff) }.max() ?? 6)
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                if let maxLeadBadgeText {
+                    Text(maxLeadBadgeText)
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(isDark ? Color.white.opacity(0.62) : Color.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Text(leadBadgeText)
+                    .font(.system(size: 9.5, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(leadBadgeColor)
+            }
+
+            HStack(alignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(awayTricode)
+                        .font(.system(size: 8, weight: .bold, design: .rounded))
+                        .foregroundStyle(awayColor.opacity(0.90))
+                    Spacer(minLength: 0)
+                    Text(homeTricode)
+                        .font(.system(size: 8, weight: .bold, design: .rounded))
+                        .foregroundStyle(homeColor.opacity(0.90))
+                }
+                .frame(width: 24, height: plotHeight, alignment: .leading)
+
+                VStack(spacing: 1) {
+                    ZStack(alignment: .topLeading) {
+                        Canvas { context, size in
+                            drawBaseline(context: context, size: size)
+                        }
+
+                        Canvas { context, size in
+                            drawCurve(context: context, size: size, maxAbsDiff: maxAbsDiff)
+                        }
+                        .mask {
+                            GeometryReader { geo in
+                                Rectangle()
+                                    .frame(width: max(0, geo.size.width * effectiveReveal), alignment: .leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+
+                        if plottedPoints.count >= 2 {
+                            GeometryReader { geo in
+                                let last = chartPoint(
+                                    progress: displayEndProgress,
+                                    diff: latestDiff,
+                                    size: geo.size,
+                                    maxAbsDiff: maxAbsDiff
+                                )
+                                let dotColor = latestDiff > 0 ? awayColor : (latestDiff < 0 ? homeColor : Color.secondary)
+
+                                ZStack {
+                                    Circle()
+                                        .fill(dotColor.opacity(0.32))
+                                        .frame(width: 9, height: 9)
+                                    Circle()
+                                        .fill(dotColor)
+                                        .frame(width: 4.6, height: 4.6)
+                                }
+                                .scaleEffect(effectiveDotPop ? 1.0 : 0.2)
+                                .opacity(effectiveDotPop ? 1.0 : 0.0)
+                                .position(x: last.x, y: last.y)
+                            }
+                        }
+
+                        if hoverX != nil {
+                            GeometryReader { geo in
+                                hoverOverlay(size: geo.size)
+                            }
+                        }
+                    }
+                    .frame(height: plotHeight)
+                    .contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location):
+                            hoverX = location.x
+                        case .ended:
+                            hoverX = nil
+                        }
+                    }
+
+                    GeometryReader { geo in
+                        quarterAxis(width: geo.size.width)
+                    }
+                    .frame(height: axisHeight)
+                }
+                .onAppear {
+                    if reduceMotion {
+                        revealProgress = 1.0
+                        dotPopped = true
+                    } else {
+                        revealProgress = 0
+                        dotPopped = false
+                        withAnimation(.easeOut(duration: 0.50)) {
+                            revealProgress = 1.0
+                        }
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.62).delay(0.42)) {
+                            dotPopped = true
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func drawBaseline(context: GraphicsContext, size: CGSize) {
+        let midY = size.height * 0.5
+        var zeroLine = Path()
+        zeroLine.move(to: CGPoint(x: 0, y: midY))
+        zeroLine.addLine(to: CGPoint(x: size.width, y: midY))
+        context.stroke(
+            zeroLine,
+            with: .color((isDark ? Color.white : Color.primary).opacity(isDark ? 0.18 : 0.16)),
+            style: StrokeStyle(lineWidth: 0.75, dash: [3, 3])
+        )
+
+        for span in periodSpans.dropFirst() {
+            let x = CGFloat(span.start / 100.0) * size.width
+            var tick = Path()
+            tick.move(to: CGPoint(x: x, y: 0))
+            tick.addLine(to: CGPoint(x: x, y: size.height))
+            context.stroke(
+                tick,
+                with: .color((isDark ? Color.white : Color.primary).opacity(isDark ? 0.10 : 0.12)),
+                lineWidth: 0.6
+            )
+        }
+    }
+
+    private func drawCurve(context: GraphicsContext, size: CGSize, maxAbsDiff: Int) {
+        let midY = size.height * 0.5
+        let chartPoints = renderedChartPoints(size: size, maxAbsDiff: maxAbsDiff)
+        guard chartPoints.count >= 2 else { return }
+
+        let curvePath = stepPath(points: chartPoints)
+        var closedArea = curvePath
+        closedArea.addLine(to: CGPoint(x: chartPoints.last!.x, y: midY))
+        closedArea.addLine(to: CGPoint(x: chartPoints.first!.x, y: midY))
+        closedArea.closeSubpath()
+
+        context.drawLayer { layer in
+            layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
+            layer.fill(
+                closedArea,
+                with: .linearGradient(
+                    Gradient(colors: [
+                        awayColor.opacity(isDark ? 0.52 : 0.42),
+                        awayColor.opacity(0.05)
+                    ]),
+                    startPoint: CGPoint(x: 0, y: 0),
+                    endPoint: CGPoint(x: 0, y: midY)
+                )
+            )
+        }
+
+        context.drawLayer { layer in
+            layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
+            layer.fill(
+                closedArea,
+                with: .linearGradient(
+                    Gradient(colors: [
+                        homeColor.opacity(0.05),
+                        homeColor.opacity(isDark ? 0.52 : 0.42)
+                    ]),
+                    startPoint: CGPoint(x: 0, y: midY),
+                    endPoint: CGPoint(x: 0, y: size.height)
+                )
+            )
+        }
+
+        context.drawLayer { layer in
+            layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: midY)))
+            layer.stroke(
+                curvePath,
+                with: .color(awayColor.opacity(0.95)),
+                style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+            )
+        }
+        context.drawLayer { layer in
+            layer.clip(to: Path(CGRect(x: 0, y: midY, width: size.width, height: size.height - midY)))
+            layer.stroke(
+                curvePath,
+                with: .color(homeColor.opacity(0.95)),
+                style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+            )
+        }
+    }
+
+    private func renderedChartPoints(size: CGSize, maxAbsDiff: Int) -> [CGPoint] {
+        var chartPoints = plottedPoints.map { point in
+            chartPoint(progress: point.time, diff: point.diff, size: size, maxAbsDiff: maxAbsDiff)
+        }
+        if displayEndProgress > latestPoint.time + 0.05, let last = chartPoints.last {
+            let extendedX = CGFloat(displayEndProgress / 100.0) * size.width
+            chartPoints.append(CGPoint(x: extendedX, y: last.y))
+        }
+        return chartPoints
+    }
+
+    private func chartPoint(progress: Double, diff: Int, size: CGSize, maxAbsDiff: Int) -> CGPoint {
+        let midY = size.height * 0.5
+        let paddingY: CGFloat = 6
+        let usableHalfH = max(4, midY - paddingY)
+        let clampedProgress = min(100.0, max(0.0, progress))
+        let x = CGFloat(clampedProgress / 100.0) * size.width
+        let normalized = CGFloat(diff) / CGFloat(max(maxAbsDiff, 1))
+        let y = midY - normalized * usableHalfH
+        return CGPoint(x: x, y: y)
+    }
+
+    private func stepPath(points: [CGPoint]) -> Path {
+        var path = Path()
+        guard let first = points.first else { return path }
+        path.move(to: first)
+        for index in 1..<points.count {
+            let previous = points[index - 1]
+            let next = points[index]
+            path.addLine(to: CGPoint(x: next.x, y: previous.y))
+            path.addLine(to: next)
+        }
+        return path
+    }
+
+    private func quarterAxis(width: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(periodSpans) { span in
+                let mid = (span.start + span.end) * 0.5
+                let x = CGFloat(mid / 100.0) * width
+                let isCurrent = isLive && currentPeriod == span.period
+                Text(span.label)
+                    .font(.system(size: 7.5, weight: isCurrent ? .bold : .semibold))
+                    .foregroundStyle(
+                        isCurrent
+                            ? Color.red.opacity(isDark ? 0.95 : 0.88)
+                            : (isDark ? Color.white.opacity(0.48) : Color.secondary.opacity(0.90))
+                    )
+                    .position(x: x, y: axisHeight * 0.5)
+            }
+        }
+    }
+
+    private func hoverOverlay(size: CGSize) -> some View {
+        let snapped = nearestPoint(toX: hoverX ?? 0, width: size.width)
+        let x = CGFloat(min(100.0, max(0.0, snapped.time)) / 100.0) * size.width
+        let tooltip = "\(periodLabel(for: snapped.period)) · \(awayTricode) \(snapped.awayScore)–\(snapped.homeScore) \(homeTricode)"
+        let tooltipWidth: CGFloat = min(size.width, 132)
+        let tooltipX = min(max(tooltipWidth * 0.5 + 2, x), size.width - tooltipWidth * 0.5 - 2)
+
+        return ZStack(alignment: .topLeading) {
+            Rectangle()
+                .fill((isDark ? Color.white : Color.primary).opacity(isDark ? 0.42 : 0.34))
+                .frame(width: 0.8, height: size.height)
+                .position(x: x, y: size.height * 0.5)
+
+            Text(tooltip)
+                .font(.system(size: 8.5, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(isDark ? Color.white.opacity(0.94) : Color.primary.opacity(0.90))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isDark ? Color.black.opacity(0.28) : Color.white.opacity(0.55))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(
+                                    (isDark ? Color.white : Color.primary).opacity(isDark ? 0.18 : 0.12),
+                                    lineWidth: 0.6
+                                )
+                        )
+                }
+                .position(x: tooltipX, y: 9)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func nearestPoint(toX hoverX: CGFloat, width: CGFloat) -> ScoreCurvePoint {
+        let usableWidth = max(width, 1)
+        return plottedPoints.min { lhs, rhs in
+            let lhsX = CGFloat(min(100.0, max(0.0, lhs.time)) / 100.0) * usableWidth
+            let rhsX = CGFloat(min(100.0, max(0.0, rhs.time)) / 100.0) * usableWidth
+            return abs(lhsX - hoverX) < abs(rhsX - hoverX)
+        } ?? latestPoint
+    }
+
+    private func periodLabel(for period: Int) -> String {
+        if period <= 4 { return "Q\(period)" }
+        if period == 5 { return "OT" }
+        return "OT\(period - 4)"
+    }
+
+    private struct PeriodSpan: Identifiable {
+        let period: Int
+        let start: Double
+        let end: Double
+        let label: String
+
+        var id: Int { period }
     }
 }
 

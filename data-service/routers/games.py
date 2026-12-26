@@ -121,14 +121,15 @@ def _parse_clock_seconds(clock: str, period: int) -> float:
 
 
 @router.get("/{game_id}/score-curve")
-def get_game_score_curve(game_id: str):
+def get_game_score_curve(game_id: str, status: int | None = None):
     """
     Get simplified scoring progression for charting.
     Returns an array of points: { time, homeScore, awayScore }
     Sampled to ~50 points for efficient rendering.
+    Pass status=3 to enable play-by-play caching for completed games.
     """
     try:
-        data = nba_service.get_playbyplay(game_id)
+        data = nba_service.get_playbyplay(game_id, game_status=status)
         if not data:
             raise HTTPException(status_code=404, detail="Game not found or no data available")
 

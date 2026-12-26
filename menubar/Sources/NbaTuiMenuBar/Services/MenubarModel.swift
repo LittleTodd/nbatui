@@ -100,11 +100,14 @@ final class MenubarModel {
 
     var selectedDetailGame: Game?
     var detailBoxScore: BoxScoreGame?
+    var detailScoreCurve: [ScoreCurvePoint]?
     var standingsByTeamId: [Int: StandingEntry] = [:]
     var isLoadingDetail: Bool = false
     var detailError: String?
     var halftimeTickerByGameId: [String: String] = [:]
     private var halftimeFetchingIds: Set<String> = []
+    private var scoreCurveCache: [String: ScoreCurveCacheEntry] = [:]
+    private let liveScoreCurveTTL: TimeInterval = 10
 
     private let dataClient: NbaDataClient
     private let backendSupervisor: BackendSupervisor
@@ -717,6 +720,7 @@ final class MenubarModel {
         showingSettings = false
         selectedDetailGame = game
         detailBoxScore = nil
+        detailScoreCurve = nil
         detailError = nil
         detailPollingTask?.cancel()
         detailPollingTask = nil
@@ -737,6 +741,7 @@ final class MenubarModel {
         detailPollingTask = nil
         selectedDetailGame = nil
         detailBoxScore = nil
+        detailScoreCurve = nil
         detailError = nil
         isLoadingDetail = false
     }
@@ -759,20 +764,36 @@ final class MenubarModel {
         let gameId = game.gameId
         let shouldPollWhileLive = game.isLive
 
+        if let cached = reusableCachedScoreCurve(gameId: gameId, isFinal: game.isFinal) {
+            detailScoreCurve = cached
+        }
+
         detailPollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
             self.isLoadingDetail = true
             self.detailError = nil
 
             do {
-                let boxScore = try await self.dataClient.fetchBoxScore(gameId: gameId)
+                async let boxScoreFetch = self.dataClient.fetchBoxScore(gameId: gameId)
+                async let curveFetch: Void = self.refreshDetailScoreCurve(
+                    gameId: gameId,
+                    isFinal: game.isFinal
+                )
+                let boxScore = try await boxScoreFetch
+                await curveFetch
                 guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { return }
                 self.detailBoxScore = boxScore
                 self.syncGames(from: boxScore)
                 self.isLoadingDetail = false
                 self.detailError = nil
 
-                if !shouldPollWhileLive || boxScore.gameStatus == 3 {
+                if boxScore.gameStatus == 3 {
+                    if !game.isFinal {
+                        await self.refreshDetailScoreCurve(gameId: gameId, isFinal: true)
+                    }
+                    return
+                }
+                if !shouldPollWhileLive {
                     return
                 }
             } catch {
@@ -789,13 +810,17 @@ final class MenubarModel {
                 guard self.selectedDetailGame?.gameId == gameId else { break }
 
                 do {
-                    let updated = try await self.dataClient.fetchBoxScore(gameId: gameId)
+                    async let boxScoreFetch = self.dataClient.fetchBoxScore(gameId: gameId)
+                    async let curveFetch: Void = self.refreshDetailScoreCurve(gameId: gameId, isFinal: false)
+                    let updated = try await boxScoreFetch
+                    await curveFetch
                     guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { break }
                     if self.detailBoxScore != updated {
                         self.detailBoxScore = updated
                     }
                     self.syncGames(from: updated)
                     if updated.gameStatus == 3 {
+                        await self.refreshDetailScoreCurve(gameId: gameId, isFinal: true)
                         break
                     }
                 } catch {
@@ -803,6 +828,43 @@ final class MenubarModel {
                 }
             }
         }
+    }
+
+    private func refreshDetailScoreCurve(gameId: String, isFinal: Bool) async {
+        if let cached = reusableCachedScoreCurve(gameId: gameId, isFinal: isFinal) {
+            if selectedDetailGame?.gameId == gameId {
+                detailScoreCurve = cached
+            }
+            return
+        }
+
+        do {
+            let response = try await dataClient.fetchScoreCurve(
+                gameId: gameId,
+                isFinal: isFinal,
+                timeout: 12.0
+            )
+            scoreCurveCache[gameId] = ScoreCurveCacheEntry(
+                points: response.points,
+                fetchedAt: Date(),
+                isFinal: isFinal
+            )
+            guard selectedDetailGame?.gameId == gameId else { return }
+            detailScoreCurve = response.points
+        } catch {
+            // Score-curve failures stay silent so the quarter chart can remain as fallback.
+        }
+    }
+
+    private func reusableCachedScoreCurve(gameId: String, isFinal: Bool) -> [ScoreCurvePoint]? {
+        guard let entry = scoreCurveCache[gameId] else { return nil }
+        if entry.isFinal {
+            return entry.points
+        }
+        if !isFinal, Date().timeIntervalSince(entry.fetchedAt) < liveScoreCurveTTL {
+            return entry.points
+        }
+        return nil
     }
 
     private var isStandingsStale: Bool {
@@ -1398,4 +1460,10 @@ final class MenubarModel {
 
         backendSupervisor.stopBackendOnQuit()
     }
+}
+
+private struct ScoreCurveCacheEntry: Sendable {
+    let points: [ScoreCurvePoint]
+    let fetchedAt: Date
+    let isFinal: Bool
 }
