@@ -11,6 +11,8 @@ struct MenuBarPanel: View {
     @State private var dateSlideForward: Bool = true
     @State private var dateCascadeGeneration: Int = 0
     @State private var refreshSpinAngle: Double = 0
+    @State private var showDateLoadPendingCue: Bool = false
+    @State private var dateLoadPendingCueGeneration: Int = 0
 
     private var l10n: L10n { L10n(model.appLanguage) }
     private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
@@ -30,6 +32,18 @@ struct MenuBarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             headerView
+                .overlay(alignment: .bottom) {
+                    if !model.showingSettings,
+                       model.selectedDetailGame == nil,
+                       showDateLoadPendingCue,
+                       !reduceMotion {
+                        DateLoadProgressBar(tint: palette.cobaltAccent)
+                            .padding(.horizontal, 8)
+                            .offset(y: 7)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                    }
+                }
 
             Group {
                 if model.showingSettings {
@@ -48,6 +62,7 @@ struct MenuBarPanel: View {
                 } else {
                     gamesContentView
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: showDateLoadPendingCue)
                 }
             }
             .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86), value: activeScreenKey)
@@ -71,6 +86,7 @@ struct MenuBarPanel: View {
         }
         .onAppear {
             model.popoverDidOpen()
+            updateDateLoadPendingCue(isPending: model.isDateLoadPending)
         }
         .onDisappear {
             StandingsWindowController.shared.closeImmediately()
@@ -87,6 +103,23 @@ struct MenuBarPanel: View {
         }
         .onChange(of: model.selectedDateString) { _, _ in
             StandingsWindowController.shared.closeAnimated()
+        }
+        .onChange(of: model.isDateLoadPending) { _, isPending in
+            updateDateLoadPendingCue(isPending: isPending)
+        }
+    }
+
+    private func updateDateLoadPendingCue(isPending: Bool) {
+        dateLoadPendingCueGeneration &+= 1
+        let generation = dateLoadPendingCueGeneration
+        if isPending {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                guard generation == dateLoadPendingCueGeneration, model.isDateLoadPending else { return }
+                showDateLoadPendingCue = true
+            }
+        } else if showDateLoadPendingCue {
+            showDateLoadPendingCue = false
         }
     }
 
@@ -186,6 +219,11 @@ struct MenuBarPanel: View {
                                     .font(.caption)
                                     .foregroundStyle(palette.secondaryText)
                                     .lineLimit(1)
+                            } else if (model.isDisplayingToday && !model.hasLoadedOnce) || showDateLoadPendingCue {
+                                Text(l10n.t("Loading…", "加载中…"))
+                                    .font(.caption)
+                                    .foregroundStyle(palette.secondaryText)
+                                    .lineLimit(1)
                             } else if model.liveGameCount > 0 {
                                 HStack(spacing: 3) {
                                     Circle()
@@ -197,11 +235,6 @@ struct MenuBarPanel: View {
                                         .foregroundStyle(palette.primaryText.opacity(0.88))
                                         .lineLimit(1)
                                 }
-                            } else if (model.isViewingToday && !model.hasLoadedOnce) || model.isLoadingSelectedDate {
-                                Text(l10n.t("Loading…", "加载中…"))
-                                    .font(.caption)
-                                    .foregroundStyle(palette.secondaryText)
-                                    .lineLimit(1)
                             } else {
                                 Text(headerGameCountText)
                                     .font(.caption)
@@ -354,13 +387,17 @@ struct MenuBarPanel: View {
         }
 
         if model.games.isEmpty {
-            let isInitialStartup = model.isViewingToday
+            let isInitialStartup = model.isDisplayingToday
                 && !model.hasLoadedOnce
                 && (model.backendState.isRunning || model.backendState == .starting || model.backendState == .idle)
-            if model.isLoadingSelectedDate || isInitialStartup {
+            if isInitialStartup {
                 loadingStateCard
+                    .opacity(showDateLoadPendingCue ? 0.55 : 1.0)
+                    .allowsHitTesting(!showDateLoadPendingCue)
             } else {
                 emptyStateCard
+                    .opacity(showDateLoadPendingCue ? 0.55 : 1.0)
+                    .allowsHitTesting(!showDateLoadPendingCue)
             }
         } else {
             let maxScrollHeight: CGFloat = 460
@@ -430,10 +467,12 @@ struct MenuBarPanel: View {
                     scrollPosition.scrollTo(edge: .top)
                 }
             }
-            .onChange(of: model.selectedDateString) { _, _ in
+            .onChange(of: model.displayedDateString) { _, _ in
                 measuredGamesHeight = 0
                 scrollPosition.scrollTo(edge: .top)
             }
+            .opacity(showDateLoadPendingCue ? 0.55 : 1.0)
+            .allowsHitTesting(!showDateLoadPendingCue)
         }
     }
 
@@ -455,7 +494,7 @@ struct MenuBarPanel: View {
                     ) {
                         gameRow(for: game)
                     }
-                    .id("\(model.selectedDateString)-\(game.gameId)")
+                    .id("\(model.displayedDateString)-\(game.gameId)")
                 }
             }
         }
@@ -565,7 +604,7 @@ struct MenuBarPanel: View {
         case .starting, .idle:
             return l10n.t("Starting data service…", "正在启动数据服务…")
         case .running:
-            return model.isViewingToday ? l10n.t("No games today", "今日无比赛") : l10n.t("No games", "当日无比赛")
+            return model.isDisplayingToday ? l10n.t("No games today", "今日无比赛") : l10n.t("No games", "当日无比赛")
         case .needsRepoPath, .invalidRepo, .missingVenv, .offline:
             return l10n.t("Backend offline", "后台服务离线")
         }
@@ -741,6 +780,35 @@ struct MenuBarPanel: View {
         default:
             return l10n.t("Offline", "离线")
         }
+    }
+}
+
+private struct DateLoadProgressBar: View {
+    let tint: Color
+    @State private var phase: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let trackWidth = max(geo.size.width, 1)
+            let bandWidth = max(36, trackWidth * 0.34)
+            Capsule()
+                .fill(tint.opacity(0.18))
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(tint.opacity(0.92))
+                        .frame(width: bandWidth)
+                        .offset(x: phase * (trackWidth - bandWidth))
+                }
+                .clipShape(Capsule())
+        }
+        .frame(height: 2)
+        .onAppear {
+            phase = 0
+            withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
+                phase = 1
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
