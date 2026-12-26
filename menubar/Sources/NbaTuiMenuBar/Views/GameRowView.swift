@@ -11,8 +11,10 @@ struct GameRowView: View {
     var halftimeTickerText: String? = nil
     var onTogglePin: (() -> Void)? = nil
     var onSelect: (() -> Void)? = nil
+    var onViewTeam: ((GameTeam) -> Void)? = nil
 
     private var typography: AppTypography { AppTypography(theme: fontTheme, language: language) }
+    private var l10n: L10n { L10n(language) }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -517,6 +519,18 @@ struct GameRowView: View {
                 }
             }
             onSelect?()
+        }
+        .contextMenu {
+            if let onViewTeam {
+                Menu(l10n.t("View Team", "查看球队")) {
+                    Button(game.awayTeam.teamTricode) {
+                        onViewTeam(game.awayTeam)
+                    }
+                    Button(game.homeTeam.teamTricode) {
+                        onViewTeam(game.homeTeam)
+                    }
+                }
+            }
         }
         .onChange(of: game.awayTeam.score) { oldValue, newValue in
             guard game.isLive, newValue > oldValue, !reduceMotion else { return }

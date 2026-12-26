@@ -89,7 +89,37 @@ final class NbaDataClient: Sendable {
         return decoded.standings
     }
 
+    func fetchTeamInfo(teamId: Int, timeout: TimeInterval = 15.0) async throws -> TeamInfo {
+        let data = try await getData(path: "/games/team/\(teamId)/info", timeout: timeout)
+        if Self.isEmptyPayload(data) {
+            return .empty(teamId: teamId)
+        }
+        return try decode(TeamInfo.self, from: data)
+    }
+
+    func fetchTeamRoster(teamId: Int, timeout: TimeInterval = 15.0) async throws -> TeamRoster {
+        let data = try await getData(path: "/games/team/\(teamId)/roster", timeout: timeout)
+        if Self.isEmptyPayload(data) {
+            return .empty(teamId: teamId)
+        }
+        return try decode(TeamRoster.self, from: data)
+    }
+
+    func fetchTeamGamelog(teamId: Int, lastN: Int = 15, timeout: TimeInterval = 15.0) async throws -> TeamGamelog {
+        let clamped = max(1, min(lastN, 82))
+        let data = try await getData(path: "/games/team/\(teamId)/gamelog?last_n=\(clamped)", timeout: timeout)
+        if Self.isEmptyPayload(data) {
+            return .empty(teamId: teamId)
+        }
+        return try decode(TeamGamelog.self, from: data)
+    }
+
     private func get<Response: Decodable>(path: String, timeout: TimeInterval) async throws -> Response {
+        let data = try await getData(path: path, timeout: timeout)
+        return try decode(Response.self, from: data)
+    }
+
+    private func getData(path: String, timeout: TimeInterval) async throws -> Data {
         let urlString = "\(baseURL)\(path)"
         guard let url = URL(string: urlString) else {
             throw NbaDataClientError.invalidURL(urlString)
@@ -105,12 +135,25 @@ final class NbaDataClient: Sendable {
         guard (200..<300).contains(http.statusCode) else {
             throw NbaDataClientError.httpError(http.statusCode)
         }
+        return data
+    }
 
+    private func decode<Response: Decodable>(_ type: Response.Type, from data: Data) throws -> Response {
         do {
             return try Self.decoder.decode(Response.self, from: data)
         } catch {
             throw NbaDataClientError.decodingFailed(error.localizedDescription)
         }
+    }
+
+    /// Team endpoints may return HTTP 200 with an empty body or `{}` / `null` on upstream failure.
+    private static func isEmptyPayload(_ data: Data) -> Bool {
+        if data.isEmpty { return true }
+        guard let text = String(data: data, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) else {
+            return false
+        }
+        return text.isEmpty || text == "{}" || text == "null" || text == "[]"
     }
 
     private static let decoder = JSONDecoder()

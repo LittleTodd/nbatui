@@ -19,9 +19,16 @@ struct MenuBarPanel: View {
     private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
 
     private var activeScreenKey: String {
-        if model.showingSettings { return "settings" }
-        if let id = model.selectedDetailGame?.gameId { return "detail:\(id)" }
-        return "games"
+        switch model.currentRoute {
+        case .settings:
+            return "settings"
+        case let .detail(gameId):
+            return "detail:\(gameId)"
+        case let .team(team, _):
+            return "team:\(team.teamId)"
+        case .games:
+            return "games"
+        }
     }
 
     private let gameGridColumns = [
@@ -31,25 +38,36 @@ struct MenuBarPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            headerView
-                .overlay(alignment: .bottom) {
-                    if !model.showingSettings,
-                       model.selectedDetailGame == nil,
-                       showDateLoadPendingCue,
-                       !reduceMotion {
-                        DateLoadProgressBar(tint: palette.cobaltAccent)
-                            .padding(.horizontal, 8)
-                            .offset(y: 7)
-                            .transition(.opacity)
-                            .allowsHitTesting(false)
+            if !model.isShowingTeamHub {
+                headerView
+                    .overlay(alignment: .bottom) {
+                        if case .games = model.currentRoute,
+                           showDateLoadPendingCue,
+                           !reduceMotion {
+                            DateLoadProgressBar(tint: palette.cobaltAccent)
+                                .padding(.horizontal, 8)
+                                .offset(y: 7)
+                                .transition(.opacity)
+                                .allowsHitTesting(false)
+                        }
                     }
-                }
+            }
 
             Group {
                 if model.showingSettings {
                     SettingsPanelView(model: model)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
-                } else if let detailGame = model.selectedDetailGame {
+                } else if case let .team(team, tab) = model.currentRoute {
+                    TeamHubView(model: model, team: team, initialTab: tab)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .move(edge: .trailing)
+                                .combined(with: .scale(scale: 0.985))
+                                .combined(with: .opacity),
+                            removal: .move(edge: .trailing)
+                                .combined(with: .scale(scale: 0.985))
+                                .combined(with: .opacity)
+                        ))
+                } else if let detailGame = model.selectedDetailGame, model.isShowingGameDetail {
                     GameDetailView(model: model, game: detailGame)
                         .transition(reduceMotion ? .opacity : .asymmetric(
                             insertion: .move(edge: .trailing)
@@ -79,7 +97,7 @@ struct MenuBarPanel: View {
                     }
                 }
                 palette.panelBackdrop
-                if !model.showingSettings && model.selectedDetailGame == nil {
+                if case .games = model.currentRoute {
                     multiDayKeyboardShortcuts
                 }
             }
@@ -98,6 +116,11 @@ struct MenuBarPanel: View {
         }
         .onChange(of: model.selectedDetailGame?.gameId) { _, gameId in
             if gameId != nil {
+                StandingsWindowController.shared.closeAnimated()
+            }
+        }
+        .onChange(of: model.isShowingTeamHub) { _, isShowing in
+            if isShowing {
                 StandingsWindowController.shared.closeAnimated()
             }
         }
@@ -131,7 +154,7 @@ struct MenuBarPanel: View {
                 Spacer()
 
                 Button {
-                    model.showingSettings = false
+                    model.popRoute()
                 } label: {
                     Text(l10n.t("Done", "完成"))
                         .font(.caption.weight(.semibold))
@@ -141,9 +164,9 @@ struct MenuBarPanel: View {
                 .buttonStyle(GlassCapsuleButtonStyle())
                 .keyboardShortcut(",", modifiers: .command)
                 .help(l10n.t("Close Settings", "关闭设置"))
-            } else if let detailGame = model.selectedDetailGame {
+            } else if let detailGame = model.selectedDetailGame, model.isShowingGameDetail {
                 Button {
-                    model.closeGameDetail()
+                    model.popRoute()
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
@@ -157,7 +180,7 @@ struct MenuBarPanel: View {
                 }
                 .buttonStyle(GlassCapsuleButtonStyle())
                 .keyboardShortcut(.escape, modifiers: [])
-                .help(l10n.t("Back to games", "返回比赛列表"))
+                .help(l10n.t("Back", "返回"))
 
                 Spacer()
 
@@ -534,7 +557,8 @@ struct MenuBarPanel: View {
             language: model.appLanguage,
             halftimeTickerText: model.halftimeTickerByGameId[game.gameId],
             onTogglePin: model.canPin(game) ? { model.togglePin(for: game) } : nil,
-            onSelect: { model.openGameDetail(game) }
+            onSelect: { model.openGameDetail(game) },
+            onViewTeam: { team in model.openTeamHub(gameTeam: team) }
         )
     }
 
