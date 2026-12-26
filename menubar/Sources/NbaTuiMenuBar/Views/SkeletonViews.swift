@@ -354,9 +354,8 @@ struct BoxScoreSkeletonView: View {
 
 struct TeamHubOverviewSkeleton: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             formSkeleton
-            gamelogSkeleton
             TeamHubRanksSkeleton()
         }
         .allowsHitTesting(false)
@@ -365,8 +364,12 @@ struct TeamHubOverviewSkeleton: View {
 
     private var formSkeleton: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return VStack(alignment: .leading, spacing: 8) {
-            SkeletonBlock(width: 78, height: 11, cornerRadius: 4)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                SkeletonBlock(width: 78, height: 11, cornerRadius: 4)
+                Spacer()
+                SkeletonBlock(width: 72, height: 10, cornerRadius: 4)
+            }
             HStack(spacing: 5) {
                 ForEach(0..<10, id: \.self) { _ in
                     SkeletonBlock(width: 16, height: 16, cornerRadius: 8)
@@ -374,28 +377,7 @@ struct TeamHubOverviewSkeleton: View {
                 Spacer()
             }
         }
-        .padding(12)
-        .background(SkeletonCardChrome(cornerRadius: 12))
-        .skeletonShimmer()
-        .clipShape(shape)
-    }
-
-    private var gamelogSkeleton: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return VStack(alignment: .leading, spacing: 8) {
-            SkeletonBlock(width: 64, height: 11, cornerRadius: 4)
-            ForEach(0..<6, id: \.self) { _ in
-                HStack(spacing: 8) {
-                    SkeletonBlock(width: 40, height: 10, cornerRadius: 3)
-                    SkeletonBlock(width: 72, height: 10, cornerRadius: 3)
-                    Spacer()
-                    SkeletonBlock(width: 42, height: 10, cornerRadius: 3)
-                    SkeletonBlock(width: 18, height: 14, cornerRadius: 7)
-                    SkeletonBlock(width: 64, height: 9, cornerRadius: 3)
-                }
-            }
-        }
-        .padding(12)
+        .padding(10)
         .background(SkeletonCardChrome(cornerRadius: 12))
         .skeletonShimmer()
         .clipShape(shape)
@@ -407,18 +389,22 @@ struct TeamHubRanksSkeleton: View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return VStack(alignment: .leading, spacing: 8) {
             SkeletonBlock(width: 78, height: 11, cornerRadius: 4)
-            ForEach(0..<4, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        SkeletonBlock(width: 36, height: 9, cornerRadius: 3)
-                        Spacer()
-                        SkeletonBlock(width: 28, height: 9, cornerRadius: 3)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 8) {
+                ForEach(0..<4, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            SkeletonBlock(width: 36, height: 9, cornerRadius: 3)
+                            Spacer()
+                            SkeletonBlock(width: 28, height: 9, cornerRadius: 3)
+                        }
+                        SkeletonBlock(height: 5, cornerRadius: 2.5)
                     }
-                    SkeletonBlock(height: 5, cornerRadius: 2.5)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 6)
                 }
             }
         }
-        .padding(12)
+        .padding(10)
         .background(SkeletonCardChrome(cornerRadius: 12))
         .skeletonShimmer()
         .clipShape(shape)
@@ -436,7 +422,7 @@ struct TeamHubRosterSkeleton: View {
                 SkeletonBlock(width: 18, height: 9, cornerRadius: 3)
                 SkeletonBlock(width: 48, height: 9, cornerRadius: 3)
                 Spacer()
-                ForEach(0..<5, id: \.self) { _ in
+                ForEach(0..<4, id: \.self) { _ in
                     SkeletonBlock(width: 22, height: 9, cornerRadius: 3)
                 }
             }
@@ -445,7 +431,7 @@ struct TeamHubRosterSkeleton: View {
                     SkeletonBlock(width: 16, height: 10, cornerRadius: 3)
                     SkeletonBlock(width: nameWidths[idx], height: 10, cornerRadius: 3)
                     Spacer()
-                    ForEach(0..<5, id: \.self) { _ in
+                    ForEach(0..<4, id: \.self) { _ in
                         SkeletonBlock(width: 22, height: 10, cornerRadius: 3)
                     }
                 }
@@ -477,7 +463,7 @@ struct TeamHubFranchiseSkeleton: View {
         return VStack(alignment: .leading, spacing: 8) {
             SkeletonBlock(width: 64, height: 11, cornerRadius: 4)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                ForEach(0..<6, id: \.self) { _ in
+                ForEach(0..<5, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: 5) {
                         SkeletonBlock(width: 42, height: 8, cornerRadius: 3)
                         SkeletonBlock(width: 96, height: 11, cornerRadius: 3)

@@ -24,8 +24,6 @@ struct MenuBarPanel: View {
             return "settings"
         case let .detail(gameId):
             return "detail:\(gameId)"
-        case let .team(team, _):
-            return "team:\(team.teamId)"
         case .games:
             return "games"
         }
@@ -38,35 +36,23 @@ struct MenuBarPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !model.isShowingTeamHub {
-                headerView
-                    .overlay(alignment: .bottom) {
-                        if case .games = model.currentRoute,
-                           showDateLoadPendingCue,
-                           !reduceMotion {
-                            DateLoadProgressBar(tint: palette.cobaltAccent)
-                                .padding(.horizontal, 8)
-                                .offset(y: 7)
-                                .transition(.opacity)
-                                .allowsHitTesting(false)
-                        }
+            headerView
+                .overlay(alignment: .bottom) {
+                    if case .games = model.currentRoute,
+                       showDateLoadPendingCue,
+                       !reduceMotion {
+                        DateLoadProgressBar(tint: palette.cobaltAccent)
+                            .padding(.horizontal, 8)
+                            .offset(y: 7)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
                     }
-            }
+                }
 
             Group {
                 if model.showingSettings {
                     SettingsPanelView(model: model)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
-                } else if case let .team(team, tab) = model.currentRoute {
-                    TeamHubView(model: model, team: team, initialTab: tab)
-                        .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .move(edge: .trailing)
-                                .combined(with: .scale(scale: 0.985))
-                                .combined(with: .opacity),
-                            removal: .move(edge: .trailing)
-                                .combined(with: .scale(scale: 0.985))
-                                .combined(with: .opacity)
-                        ))
                 } else if let detailGame = model.selectedDetailGame, model.isShowingGameDetail {
                     GameDetailView(model: model, game: detailGame)
                         .transition(reduceMotion ? .opacity : .asymmetric(
@@ -95,6 +81,9 @@ struct MenuBarPanel: View {
                     if hostWindow !== resolved {
                         hostWindow = resolved
                     }
+                    if model.mainPanelWindow !== resolved {
+                        model.mainPanelWindow = resolved
+                    }
                 }
                 palette.panelBackdrop
                 if case .games = model.currentRoute {
@@ -108,10 +97,12 @@ struct MenuBarPanel: View {
         }
         .onDisappear {
             StandingsWindowController.shared.closeImmediately()
+            TeamHubWindowController.shared.closeImmediately()
         }
         .onChange(of: model.showingSettings) { _, isShowing in
             if isShowing {
                 StandingsWindowController.shared.closeAnimated()
+                TeamHubWindowController.shared.closeAnimated()
             }
         }
         .onChange(of: model.selectedDetailGame?.gameId) { _, gameId in
@@ -119,13 +110,9 @@ struct MenuBarPanel: View {
                 StandingsWindowController.shared.closeAnimated()
             }
         }
-        .onChange(of: model.isShowingTeamHub) { _, isShowing in
-            if isShowing {
-                StandingsWindowController.shared.closeAnimated()
-            }
-        }
         .onChange(of: model.selectedDateString) { _, _ in
             StandingsWindowController.shared.closeAnimated()
+            TeamHubWindowController.shared.closeAnimated()
         }
         .onChange(of: model.isDateLoadPending) { _, isPending in
             updateDateLoadPendingCue(isPending: isPending)
@@ -755,6 +742,7 @@ struct MenuBarPanel: View {
 
                     Button {
                         StandingsWindowController.shared.closeAnimated()
+                        TeamHubWindowController.shared.closeAnimated()
                         model.openNbaTui()
                     } label: {
                         HStack(spacing: 5) {

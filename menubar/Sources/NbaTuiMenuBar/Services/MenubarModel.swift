@@ -113,6 +113,7 @@ final class MenubarModel {
 
     private(set) var routeStack: [PanelRoute] = [.games]
     let teamHub: TeamHubStore
+    @ObservationIgnored weak var mainPanelWindow: NSWindow?
 
     var currentRoute: PanelRoute {
         routeStack.last ?? .games
@@ -130,11 +131,6 @@ final class MenubarModel {
                 popRoute()
             }
         }
-    }
-
-    var isShowingTeamHub: Bool {
-        if case .team = currentRoute { return true }
-        return false
     }
 
     var isShowingGameDetail: Bool {
@@ -763,6 +759,7 @@ final class MenubarModel {
 
     func openSettings() {
         if case .settings = currentRoute { return }
+        TeamHubWindowController.shared.closeAnimated()
         routeStack.append(.settings)
     }
 
@@ -773,8 +770,6 @@ final class MenubarModel {
     }
 
     func setTeamHubTab(_ tab: TeamHubTab) {
-        guard case let .team(team, _) = currentRoute else { return }
-        routeStack[routeStack.count - 1] = .team(team, tab: tab)
         teamHub.selectedTab = tab
     }
 
@@ -785,13 +780,16 @@ final class MenubarModel {
             routeStack.removeLast()
         }
 
-        if case let .team(current, _) = currentRoute, current.teamId == team.teamId {
-            setTeamHubTab(tab)
-            return
+        TeamHubWindowController.shared.noteTeamSelection()
+
+        let isSameTeam = teamHub.selectedTeam?.teamId == team.teamId
+        teamHub.select(team, tab: isSameTeam ? teamHub.selectedTab : tab)
+        if isSameTeam {
+            teamHub.selectedTab = tab
         }
 
-        routeStack.append(.team(team, tab: tab))
-        teamHub.select(team, tab: tab)
+        TeamHubWindowController.shared.show(model: self, anchorWindow: resolvedMainPanelWindow())
+
         Task { @MainActor [weak self] in
             guard let self else { return }
             await self.ensureBackendReadyForTeamHub()
@@ -823,6 +821,21 @@ final class MenubarModel {
         await teamHub.retryGamelog()
     }
 
+    func handleTeamHubDidClose() {
+        teamHub.resetVisibleState()
+    }
+
+    private func resolvedMainPanelWindow() -> NSWindow? {
+        if let mainPanelWindow, mainPanelWindow.isVisible {
+            return mainPanelWindow
+        }
+        return NSApp.windows
+            .filter { window in
+                window.isVisible && abs(window.frame.width - 404) < 1.5
+            }
+            .max(by: { $0.frame.maxY < $1.frame.maxY })
+    }
+
     func toggleFavoriteTeam(for team: TeamRef) {
         let tricode = team.resolvedTricode
         guard !tricode.isEmpty else { return }
@@ -848,21 +861,12 @@ final class MenubarModel {
             if !routeStack.contains(where: { if case .detail = $0 { return true }; return false }) {
                 stopDetailPresentation()
             }
-        case .team:
-            if !isShowingTeamHub {
-                teamHub.resetVisibleState()
-            }
         case .settings, .games:
             break
         }
 
         if case let .detail(gameId) = currentRoute {
             restoreDetailIfNeeded(gameId: gameId)
-        } else if case let .team(team, tab) = currentRoute {
-            teamHub.select(team, tab: tab)
-            Task { @MainActor [weak self] in
-                await self?.teamHub.load(team: team)
-            }
         }
     }
 
@@ -1628,6 +1632,7 @@ final class MenubarModel {
         postGameStandingsRefreshTask = nil
         cacheSaveTask?.cancel()
         cacheSaveTask = nil
+        TeamHubWindowController.shared.closeImmediately()
         teamHub.resetVisibleState()
         if !cachedGamesByDate.isEmpty || !standingsByTeamId.isEmpty {
             LocalSnapshotCache.saveSync(makeLocalCacheSnapshot())

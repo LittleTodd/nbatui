@@ -12,8 +12,8 @@ Native macOS 26 (Tahoe) menu bar companion for `nbatui`, built with SwiftUI, App
   - Numeric score rolling, score delta badges, lead-change prism tint, 5-minute tip-off spotlight, Canvas-rendered halftime top performers marquee, and OT label alignment.
   - Off-day empty court scene with a hover-triggered rolling basketball animation.
 - **Matchup Detail View**: Horizontal scoreboard, dynamic rivalry clash glow, quarter momentum wave, starter/bench grouping, two-tab full player stats, and team stats comparison. Team logos, names, and scheduled standing rows open the Team Hub.
-- **Team Hub**: In-panel team page with Overview / Roster / Franchise tabs, instant standings record and streak, home/road/L10, recent form, clickable game log, league rank bars, rotation roster, and franchise honours. Open it from game detail, standings rows, or a game-card context menu.
-- **Anchored Conference Standings**: Non-activating child panel aligned beneath the main popover showing all 15 teams per conference, with auto-refresh 15 minutes after games end and manual force-refresh. Clicking a team opens that club's Team Hub in the main panel.
+- **Team Hub**: Compact floating glass mini-panel (~340 pt) with Overview / Roster / Franchise tabs. Overview shows recent-form W/L dots with a hover score line and a 2×2 season-rank grid. Open it from game detail, standings rows, or a game-card context menu; clicking another team updates the open panel in place.
+- **Anchored Conference Standings**: Non-activating child panel aligned beneath the main popover showing all 15 teams per conference, with auto-refresh 15 minutes after games end and manual force-refresh. Clicking a team opens that club's floating Team Hub beside the standings panel.
 - **Settings Panel**: Grouped liquid glass cards with a Favourite Team picker (native `NSMenu` with team logos), Chinese/English language switcher (system auto-detection), Broadcast / Minimal font theme switcher, repo path setting, and manual backend restart.
 - **Adaptive Polling & Local Cache**:
   - Polls every 60 s during regular play and accelerates to 15 s during official clutch time (with App Nap guard and live boxscore sync).
@@ -48,7 +48,7 @@ menubar/
 └── Sources/NbaTuiMenuBar/
     ├── NbaTuiMenuBarApp.swift     # MenuBarExtra(.window) entry
     ├── Models/                    # GameModels, BoxScoreModels, ScoreCurveModels, TeamModels, NBATeams
-    ├── Services/                  # Client, TeamHubStore, Supervisor, LocalSnapshotCache, Themes, Language
+    ├── Services/                  # Client, TeamHubStore, TeamHub/Standings windows, Supervisor, Cache, Themes
     ├── Views/                     # MenuBarLabel, Panel, Cards, Detail, Team Hub, Standings, Settings, Skeletons
     └── Resources/                 # Fonts, Logos (30 teams SVG), Empty-court & basketball images
 ```

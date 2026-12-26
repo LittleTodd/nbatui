@@ -27,6 +27,11 @@ final class StandingsWindowController {
         panel?.isVisible == true && presentationState.isPresented
     }
 
+    var visibleFrame: NSRect? {
+        guard isVisible, let panel else { return nil }
+        return panel.frame
+    }
+
     func toggle(model: MenubarModel, anchorWindow: NSWindow?) {
         if isVisible {
             closeAnimated()
@@ -49,10 +54,8 @@ final class StandingsWindowController {
             onClose: { [weak self] in
                 self?.closeAnimated()
             },
-            onSelectTeam: { [weak self] entry in
+            onSelectTeam: { entry in
                 model.openTeamHub(standing: entry)
-                self?.bringMainPanelForward()
-                self?.closeAnimated()
             }
         )
 
@@ -119,12 +122,6 @@ final class StandingsWindowController {
             self.detachFromAnchor()
             self.panel?.orderOut(nil)
         }
-    }
-
-    func bringMainPanelForward() {
-        guard let anchor = attachedAnchorWindow else { return }
-        anchor.orderFrontRegardless()
-        anchor.makeKey()
     }
 
     func closeImmediately() {

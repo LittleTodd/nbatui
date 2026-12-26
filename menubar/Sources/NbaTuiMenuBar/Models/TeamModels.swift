@@ -72,7 +72,6 @@ struct TeamRef: Hashable, Sendable, Equatable, Identifiable {
 enum PanelRoute: Hashable, Sendable {
     case games
     case detail(gameId: String)
-    case team(TeamRef, tab: TeamHubTab)
     case settings
 }
 
@@ -682,36 +681,6 @@ struct TeamGamelog: Codable, Sendable, Equatable {
 }
 
 enum TeamGamelogFormatting {
-    static func displayDate(_ raw: String, locale: Locale) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "–" }
-
-        let parsers: [DateFormatter] = {
-            let formats = [
-                "yyyy-MM-dd'T'HH:mm:ss",
-                "yyyy-MM-dd",
-                "MMM dd, yyyy",
-                "MMM d, yyyy"
-            ]
-            return formats.map { format in
-                let formatter = DateFormatter()
-                formatter.locale = Locale(identifier: "en_US_POSIX")
-                formatter.dateFormat = format
-                return formatter
-            }
-        }()
-
-        for parser in parsers {
-            if let date = parser.date(from: trimmed) {
-                let display = DateFormatter()
-                display.locale = locale
-                display.setLocalizedDateFormatFromTemplate("MMMd")
-                return display.string(from: date)
-            }
-        }
-        return trimmed
-    }
-
     static func matchupLabel(for game: TeamGamelogGame, l10n: L10n) -> String {
         let opponent = game.opponentTricode
         guard !opponent.isEmpty else { return game.matchup }
@@ -721,16 +690,13 @@ enum TeamGamelogFormatting {
         return "\(l10n.t("vs", "vs")) \(opponent)"
     }
 
-    static func shootingSummary(for game: TeamGamelogGame) -> String {
-        let fg = formatPct(game.fgPct)
-        let three = formatPct(game.fg3Pct)
-        return "\(fg) · \(three)"
-    }
-
-    static func formatPct(_ value: Double?) -> String {
-        guard let value else { return "–" }
-        let percent = value <= 1.0 ? value * 100.0 : value
-        return String(format: "%.1f%%", percent)
+    static func hoverScoreLine(for game: TeamGamelogGame, l10n: L10n) -> String {
+        let matchup = matchupLabel(for: game, l10n: l10n)
+        let result = game.isWin ? "W" : (game.isLoss ? "L" : "")
+        if result.isEmpty {
+            return "\(matchup) · \(game.scoreText)"
+        }
+        return "\(matchup) · \(game.scoreText) \(result)"
     }
 
     static func stubGame(from log: TeamGamelogGame, team: TeamRef) -> Game? {
