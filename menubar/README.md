@@ -46,7 +46,7 @@ menubar/
 ├── Scripts/bundle.sh              # Assemble dist/NBA Bar.app
 └── Sources/NbaTuiMenuBar/
     ├── NbaTuiMenuBarApp.swift     # MenuBarExtra(.window) entry
-    ├── Models/                    # GameModels, BoxScoreModels, NBATeams
+    ├── Models/                    # GameModels, BoxScoreModels, ScoreCurveModels, NBATeams
     ├── Services/                  # Client, Supervisor, LocalSnapshotCache, Themes, Language
     ├── Views/                     # MenuBarLabel, Panel, Cards, Detail, Standings, Settings, Skeletons
     └── Resources/                 # Fonts, Logos (30 teams SVG), Empty-court & basketball images
