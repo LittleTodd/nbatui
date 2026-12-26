@@ -773,7 +773,12 @@ final class MenubarModel {
         teamHub.selectedTab = tab
     }
 
-    func openTeamHub(_ team: TeamRef, tab: TeamHubTab = .overview) {
+    func openTeamHub(
+        _ team: TeamRef,
+        tab: TeamHubTab = .overview,
+        anchorWindow: NSWindow? = nil,
+        anchorScreenRect: NSRect? = nil
+    ) {
         guard team.teamId != 0 else { return }
 
         if case .settings = currentRoute {
@@ -788,7 +793,11 @@ final class MenubarModel {
             teamHub.selectedTab = tab
         }
 
-        TeamHubWindowController.shared.show(model: self, anchorWindow: resolvedMainPanelWindow())
+        TeamHubWindowController.shared.show(
+            model: self,
+            anchorWindow: anchorWindow ?? resolvedMainPanelWindow(),
+            anchorScreenRect: anchorScreenRect
+        )
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -798,12 +807,18 @@ final class MenubarModel {
         }
     }
 
-    func openTeamHub(gameTeam: GameTeam, tab: TeamHubTab = .overview) {
-        openTeamHub(TeamRef(gameTeam: gameTeam), tab: tab)
-    }
-
-    func openTeamHub(standing: StandingEntry, tab: TeamHubTab = .overview) {
-        openTeamHub(TeamRef(standing: standing), tab: tab)
+    func openTeamHub(
+        standing: StandingEntry,
+        tab: TeamHubTab = .overview,
+        anchorWindow: NSWindow? = nil,
+        anchorScreenRect: NSRect? = nil
+    ) {
+        openTeamHub(
+            TeamRef(standing: standing),
+            tab: tab,
+            anchorWindow: anchorWindow,
+            anchorScreenRect: anchorScreenRect
+        )
     }
 
     func retryTeamHubInfo() async {

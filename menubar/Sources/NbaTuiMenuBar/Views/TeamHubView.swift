@@ -4,8 +4,8 @@ import SwiftUI
 struct TeamHubView: View {
     @Bindable var model: MenubarModel
     @Bindable var presentationState: TeamHubPresentationState
-    var panelWidth: CGFloat = 340
-    var panelHeight: CGFloat = 352
+    var panelWidth: CGFloat = 198
+    var panelHeight: CGFloat = 268
     var onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -29,16 +29,16 @@ struct TeamHubView: View {
     private var selectedTab: TeamHubTab { model.teamHub.selectedTab }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if let team {
                 heroCard(team: team)
                 tabBar
                 tabContent
             }
         }
-        .padding(12)
+        .padding(9)
         .frame(width: panelWidth, height: panelHeight, alignment: .top)
         .background(
             ZStack {
@@ -62,7 +62,7 @@ struct TeamHubView: View {
             x: 0,
             y: 6
         )
-        .scaleEffect(presentationState.isPresented ? 1.0 : (reduceMotion ? 1.0 : 0.96))
+        .scaleEffect(presentationState.isPresented ? 1.0 : (reduceMotion ? 1.0 : 0.95))
         .opacity(presentationState.isPresented ? 1.0 : 0.0)
         .onAppear {
             rosterExpanded = false
@@ -90,82 +90,79 @@ struct TeamHubView: View {
                 }
                 return nil
             }()
-        let confRank = standing?.conferenceRankText
-            ?? {
-                guard let rank = season?.confRank, rank > 0 else { return nil }
-                let conf = season?.conference ?? standing?.conference ?? ""
-                return conf.isEmpty ? "#\(rank)" : "#\(rank) \(conf)"
-            }()
-        let divRank: String? = {
-            if let standing, let text = standing.divisionRankText { return text }
-            guard let rank = season?.divRank, rank > 0 else { return nil }
-            let division = season?.division ?? standing?.division ?? ""
-            return division.isEmpty ? "#\(rank)" : "#\(rank) \(division)"
+        let shortConfRank: String? = {
+            if let rank = standing?.playoffRank, rank > 0 {
+                let conf = standing?.conference.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if conf.caseInsensitiveCompare("West") == .orderedSame { return "#\(rank) W" }
+                if conf.caseInsensitiveCompare("East") == .orderedSame { return "#\(rank) E" }
+                return "#\(rank)"
+            }
+            if let rank = season?.confRank, rank > 0 {
+                return "#\(rank)"
+            }
+            return nil
         }()
         let streak = preferredStreak
         let homeRecord = standing?.homeRecord.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let roadRecord = standing?.roadRecord.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let championshipCount = info?.championships.count ?? 0
-        let titleName = resolvedFullName(info: info, team: team)
-        let rankLine = [record, confRank, divRank].compactMap { $0 }.joined(separator: " · ")
+        let shortName = resolvedShortName(info: info, team: team)
+        let recordLine = [record, shortConfRank].compactMap { $0 }.joined(separator: " · ")
         let isFavorite = model.isFavoriteTeam(team)
 
         return ZStack(alignment: .topTrailing) {
-            TeamLogoView(tricode: team.resolvedTricode, size: 78)
-                .opacity(colorScheme == .dark ? 0.16 : 0.12)
+            TeamLogoView(tricode: team.resolvedTricode, size: 52)
+                .opacity(colorScheme == .dark ? 0.14 : 0.10)
                 .rotationEffect(.degrees(-16))
-                .offset(x: 16, y: 10)
+                .offset(x: 12, y: 12)
                 .allowsHitTesting(false)
 
-            HStack(alignment: .center, spacing: 10) {
-                TeamLogoView(tricode: team.resolvedTricode, size: 44)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .center, spacing: 7) {
+                    TeamLogoView(tricode: team.resolvedTricode, size: 28)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(titleName)
-                        .font(typography.teamName(size: 13.5, weight: .bold))
-                        .foregroundStyle(palette.primaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                        .padding(.trailing, 52)
-
-                    if !rankLine.isEmpty {
-                        Text(rankLine)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(palette.secondaryText)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(shortName)
+                            .font(typography.teamName(size: 13, weight: .bold))
+                            .foregroundStyle(palette.primaryText)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .minimumScaleFactor(0.8)
+
+                        if !recordLine.isEmpty {
+                            Text(recordLine)
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.secondaryText)
+                                .lineLimit(1)
+                        }
                     }
 
-                    HStack(spacing: 6) {
-                        if let streak, !streak.isEmpty {
-                            streakPill(streak)
-                        }
-                        if !homeRecord.isEmpty {
-                            metaText("\(l10n.t("Home", "主场")) \(homeRecord)")
-                        }
-                        if !roadRecord.isEmpty {
-                            metaText("\(l10n.t("Road", "客场")) \(roadRecord)")
-                        }
-                        if championshipCount > 0 {
-                            metaText("🏆 \(championshipCount)")
-                        }
-                    }
+                    Spacer(minLength: 34)
                 }
 
-                Spacer(minLength: 0)
+                HStack(spacing: 5) {
+                    if let streak, !streak.isEmpty {
+                        streakPill(streak)
+                    }
+                    if !homeRecord.isEmpty {
+                        metaText("\(l10n.t("H", "主")) \(homeRecord)")
+                    }
+                    if !roadRecord.isEmpty {
+                        metaText("\(l10n.t("R", "客")) \(roadRecord)")
+                    }
+                    Spacer(minLength: 0)
+                }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
 
-            HStack(spacing: 4) {
+            HStack(spacing: 1) {
                 Button {
                     model.toggleFavoriteTeam(for: team)
                 } label: {
                     Image(systemName: isFavorite ? "star.fill" : "star")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(isFavorite ? Color.yellow : palette.primaryText.opacity(0.86))
-                        .frame(width: 22, height: 22)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(isFavorite ? Color.yellow : palette.primaryText.opacity(0.80))
+                        .frame(width: 19, height: 19)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -177,22 +174,22 @@ struct TeamHubView: View {
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 8.5, weight: .bold))
                         .foregroundStyle(palette.secondaryText)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 19, height: 19)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.escape, modifiers: [])
                 .help(l10n.t("Close team panel", "关闭球队面板"))
             }
-            .padding(.top, 7)
-            .padding(.trailing, 7)
+            .padding(.top, 5)
+            .padding(.trailing, 5)
         }
-        .frame(maxWidth: .infinity, minHeight: 88, maxHeight: 96, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 62, maxHeight: 66, alignment: .leading)
         .background(heroBackground)
         .overlay(heroBorder)
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 
     private var preferredStreak: String? {
@@ -210,20 +207,18 @@ struct TeamHubView: View {
         return "\(type)\(count)"
     }
 
-    private func resolvedFullName(info: TeamInfo?, team: TeamRef) -> String {
-        if let city = info?.seasonInfo.teamCity, let name = info?.seasonInfo.teamName,
-           !city.isEmpty, !name.isEmpty {
-            return "\(city) \(name)"
+    private func resolvedShortName(info: TeamInfo?, team: TeamRef) -> String {
+        if let name = info?.seasonInfo.teamName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return name
         }
-        if let city = info?.background.city, let nickname = info?.background.nickname,
-           !city.isEmpty, !nickname.isEmpty {
-            return "\(city) \(nickname)"
+        if let nickname = info?.background.nickname, !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return nickname
         }
-        return team.fullName
+        return team.displayName
     }
 
     private var heroBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         let alpha: Double = colorScheme == .dark ? 0.55 : 0.30
         return ZStack {
             if colorScheme == .light {
@@ -254,7 +249,7 @@ struct TeamHubView: View {
     }
 
     private var heroBorder: some View {
-        RoundedRectangle(cornerRadius: 13, style: .continuous)
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
             .strokeBorder(
                 LinearGradient(
                     colors: [
@@ -271,11 +266,11 @@ struct TeamHubView: View {
     private func streakPill(_ streak: String) -> some View {
         let isWin = streak.uppercased().hasPrefix("W")
         return Text(streak.replacingOccurrences(of: " ", with: ""))
-            .font(.system(size: 9.5, weight: .bold))
+            .font(.system(size: 8.5, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(isWin ? Color.green : Color.red)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
             .background(
                 Capsule()
                     .fill((isWin ? Color.green : Color.red).opacity(colorScheme == .dark ? 0.18 : 0.12))
@@ -284,7 +279,8 @@ struct TeamHubView: View {
 
     private func metaText(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 9.5, weight: .medium))
+            .font(.system(size: 9, weight: .medium))
+            .monospacedDigit()
             .foregroundStyle(palette.secondaryText)
             .lineLimit(1)
     }
@@ -292,20 +288,21 @@ struct TeamHubView: View {
     // MARK: - Tabs
 
     private var tabBar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(TeamHubTab.allCases) { tab in
                 let isSelected = selectedTab == tab
                 Button {
                     selectTab(tab)
                 } label: {
                     Text(tabTitle(tab))
-                        .font(typography.ui(size: 11, weight: isSelected ? .semibold : .medium))
+                        .font(typography.ui(size: 10, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 4)
                         .background {
                             if isSelected {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(colorScheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85))
                                     .matchedGeometryEffect(id: "teamHubTab", in: teamHubTabNamespace)
                             }
@@ -315,9 +312,9 @@ struct TeamHubView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(3)
+        .padding(2.5)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(colorScheme == .dark ? Color.black.opacity(0.26) : Color.primary.opacity(0.07))
         )
     }
@@ -326,7 +323,7 @@ struct TeamHubView: View {
         switch tab {
         case .overview: return l10n.t("Overview", "概览")
         case .roster: return l10n.t("Roster", "阵容")
-        case .franchise: return l10n.t("Franchise", "球队资料")
+        case .franchise: return l10n.t("Info", "资料")
         }
     }
 
@@ -422,37 +419,39 @@ struct TeamHubView: View {
         let games = model.teamHub.gamelog?.recentFormOldestToNewest ?? []
         let hoveredGame = games.first(where: { $0.id == hoveredFormGameId })
 
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(l10n.t("Recent Form", "近期状态"))
-                    .font(.caption.weight(.semibold))
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(l10n.t("Form", "状态"))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 6)
+                    .fixedSize()
+                Spacer(minLength: 4)
                 Text(formReadout(hoveredGame: hoveredGame, games: games))
-                    .font(.system(size: 10.5, weight: hoveredGame == nil ? .medium : .semibold))
+                    .font(.system(size: 9.5, weight: hoveredGame == nil ? .medium : .semibold))
                     .monospacedDigit()
                     .foregroundStyle(hoveredGame == nil ? palette.tertiaryText : palette.primaryText)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .frame(height: 14, alignment: .trailing)
+                    .minimumScaleFactor(0.75)
+                    .frame(height: 12, alignment: .trailing)
             }
 
             if games.isEmpty {
                 Text(l10n.t("No recent results", "暂无近期赛果"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .frame(height: 18, alignment: .leading)
+                    .frame(height: 14, alignment: .leading)
             } else {
-                HStack(spacing: 5) {
+                HStack(spacing: 3.5) {
                     ForEach(games) { game in
                         formDot(game)
                     }
                     Spacer(minLength: 0)
                 }
-                .frame(height: 20)
+                .frame(height: 16)
             }
         }
-        .padding(10)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
@@ -468,7 +467,7 @@ struct TeamHubView: View {
         if let latest = games.last {
             return TeamGamelogFormatting.hoverScoreLine(for: latest, l10n: l10n)
         }
-        return l10n.t("Hover a dot for score", "悬停查看比分")
+        return l10n.t("Hover for score", "悬停看比分")
     }
 
     private func formDot(_ game: TeamGamelogGame) -> some View {
@@ -480,16 +479,16 @@ struct TeamHubView: View {
             openFormGame(game)
         } label: {
             Text(label)
-                .font(.system(size: 8.5, weight: .bold))
+                .font(.system(size: 7, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 16, height: 16)
+                .frame(width: 12.5, height: 12.5)
                 .background(Circle().fill(fill))
                 .overlay(
                     Circle()
-                        .strokeBorder(Color.white.opacity(isHovered ? 0.72 : 0.0), lineWidth: 1)
+                        .strokeBorder(Color.white.opacity(isHovered ? 0.78 : 0.0), lineWidth: 1)
                 )
-                .scaleEffect((isHovered && !reduceMotion) ? 1.18 : 1.0)
-                .shadow(color: fill.opacity(isHovered ? 0.45 : 0.0), radius: isHovered ? 4 : 0, y: 0)
+                .scaleEffect((isHovered && !reduceMotion) ? 1.2 : 1.0)
+                .shadow(color: fill.opacity(isHovered ? 0.45 : 0.0), radius: isHovered ? 3 : 0, y: 0)
         }
         .buttonStyle(.plain)
         .pointerStyle(.link)
@@ -532,25 +531,21 @@ struct TeamHubView: View {
     @ViewBuilder
     private var ranksCard: some View {
         if let ranks = model.teamHub.info?.seasonRanks, !ranks.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(l10n.t("Season Ranks", "赛季排名"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
+            VStack(alignment: .leading, spacing: 5) {
                 LazyVGrid(
                     columns: [
-                        GridItem(.flexible(), spacing: 10),
-                        GridItem(.flexible(), spacing: 10)
+                        GridItem(.flexible(), spacing: 5),
+                        GridItem(.flexible(), spacing: 5)
                     ],
-                    spacing: 8
+                    spacing: 5
                 ) {
                     rankCell(label: l10n.t("PTS", "得分"), rank: ranks.ptsRank, value: ranks.ptsPg, lowerIsBetter: false)
-                    rankCell(label: l10n.t("OPP PTS", "失分"), rank: ranks.oppPtsRank, value: ranks.oppPtsPg, lowerIsBetter: true)
+                    rankCell(label: l10n.t("OPP", "失分"), rank: ranks.oppPtsRank, value: ranks.oppPtsPg, lowerIsBetter: true)
                     rankCell(label: l10n.t("REB", "篮板"), rank: ranks.rebRank, value: ranks.rebPg, lowerIsBetter: false)
                     rankCell(label: l10n.t("AST", "助攻"), rank: ranks.astRank, value: ranks.astPg, lowerIsBetter: false)
                 }
             }
-            .padding(10)
+            .padding(7)
             .background(sectionCardBackground)
             .overlay(sectionCardBorder)
             .onAppear {
@@ -574,37 +569,40 @@ struct TeamHubView: View {
             return String(format: "%.1f", value)
         }()
 
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+        return VStack(alignment: .leading, spacing: 2.5) {
+            HStack(spacing: 2) {
                 Text(label)
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 2)
-                Text(valueText)
-                    .font(.system(size: 10, weight: .semibold))
-                    .monospacedDigit()
                 Text(resolvedRank > 0 ? "#\(resolvedRank)" : "–")
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 8.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
 
+            Text(valueText)
+                .font(.system(size: 11, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(palette.primaryText)
+                .lineLimit(1)
+
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.primary.opacity(0.07))
+                        .fill(Color.primary.opacity(0.08))
                     Capsule()
                         .fill(prismColor.opacity(lowerIsBetter ? 0.78 : 0.90))
                         .frame(width: max(0, geo.size.width * progress))
                 }
             }
-            .frame(height: 4.5)
+            .frame(height: 3.5)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04))
         )
     }
@@ -675,7 +673,7 @@ struct TeamHubView: View {
                     .padding(.top, 2)
             }
         }
-        .padding(10)
+        .padding(8)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
@@ -683,67 +681,64 @@ struct TeamHubView: View {
     private func rosterHeader(usesStats: Bool) -> some View {
         HStack(spacing: 3) {
             Text("#")
-                .frame(width: 16, alignment: .center)
+                .frame(width: 14, alignment: .center)
             Text(l10n.t("NAME", "球员"))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(l10n.t("POS", "位置"))
-                .frame(width: 26, alignment: .center)
             if usesStats {
-                Text(l10n.t("MIN", "时间")).frame(width: 26, alignment: .trailing)
                 Text(l10n.t("PPG", "得分")).frame(width: 26, alignment: .trailing)
-                Text(l10n.t("RPG", "篮板")).frame(width: 26, alignment: .trailing)
-                Text(l10n.t("APG", "助攻")).frame(width: 26, alignment: .trailing)
+                Text(l10n.t("RPG", "篮板")).frame(width: 24, alignment: .trailing)
+                Text(l10n.t("APG", "助攻")).frame(width: 24, alignment: .trailing)
             } else {
+                Text(l10n.t("POS", "位置")).frame(width: 26, alignment: .center)
                 Text(l10n.t("HT", "身高")).frame(width: 34, alignment: .trailing)
-                Text(l10n.t("WT", "体重")).frame(width: 26, alignment: .trailing)
-                Text(l10n.t("AGE", "年龄")).frame(width: 24, alignment: .trailing)
-                Text(l10n.t("EXP", "经验")).frame(width: 26, alignment: .trailing)
             }
         }
-        .font(.system(size: 8.5, weight: .semibold))
+        .font(.system(size: 8, weight: .semibold))
         .foregroundStyle(.tertiary)
     }
 
     private func rosterRow(_ player: TeamRosterPlayer, usesStats: Bool) -> some View {
         HStack(spacing: 3) {
             Text(player.num.isEmpty ? "–" : player.num)
-                .font(.caption2.weight(.semibold))
+                .font(.system(size: 9, weight: .semibold))
                 .monospacedDigit()
-                .frame(width: 16, alignment: .center)
-            Text(player.name)
-                .font(.system(size: 10.5, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.82)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(player.position.isEmpty ? "–" : player.position)
-                .font(.caption2)
                 .foregroundStyle(.secondary)
-                .frame(width: 26, alignment: .center)
+                .frame(width: 14, alignment: .center)
+            Text(compactPlayerName(player.name))
+                .font(.system(size: 9.5, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if usesStats {
-                Text(formatOptional(player.stats?.min, digits: 1))
-                    .frame(width: 26, alignment: .trailing)
                 Text(formatOptional(player.stats?.ppg, digits: 1))
                     .fontWeight(.semibold)
                     .frame(width: 26, alignment: .trailing)
                 Text(formatOptional(player.stats?.rpg, digits: 1))
-                    .frame(width: 26, alignment: .trailing)
-                Text(formatOptional(player.stats?.apg, digits: 1))
-                    .frame(width: 26, alignment: .trailing)
-            } else {
-                Text(player.height ?? "–")
-                    .frame(width: 34, alignment: .trailing)
-                Text(player.weight ?? "–")
-                    .frame(width: 26, alignment: .trailing)
-                Text(player.age.map(String.init) ?? "–")
+                    .foregroundStyle(.secondary)
                     .frame(width: 24, alignment: .trailing)
-                Text(player.exp ?? "–")
-                    .frame(width: 26, alignment: .trailing)
+                Text(formatOptional(player.stats?.apg, digits: 1))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, alignment: .trailing)
+            } else {
+                Text(player.position.isEmpty ? "–" : player.position)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, alignment: .center)
+                Text(player.height ?? "–")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, alignment: .trailing)
             }
         }
-        .font(.caption2)
+        .font(.system(size: 9))
         .monospacedDigit()
-        .padding(.vertical, 2.5)
+        .padding(.vertical, 2)
+    }
+
+    private func compactPlayerName(_ fullName: String) -> String {
+        let parts = fullName.split(separator: " ").map(String.init)
+        guard parts.count >= 2, let first = parts.first?.first else { return fullName }
+        let rest = parts.dropFirst().joined(separator: " ")
+        return "\(first). \(rest)"
     }
 
     private var coachesSummary: String? {
@@ -816,39 +811,41 @@ struct TeamHubView: View {
             ?? model.teamHub.roster?.headCoach?.name
             ?? "–"
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             Text(l10n.t("Club Info", "球队信息"))
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(.secondary)
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                infoCell(label: l10n.t("Head Coach", "主教练"), value: coach)
-                infoCell(label: l10n.t("Arena", "主场馆"), value: arena)
-                infoCell(label: l10n.t("Founded", "成立"), value: background?.yearFounded.map(String.init) ?? "–")
-                infoCell(label: l10n.t("GM", "总经理"), value: background?.gm ?? "–")
-                infoCell(label: l10n.t("Owner", "老板"), value: background?.owner ?? "–")
+            VStack(spacing: 4) {
+                infoRow(label: l10n.t("Coach", "主教练"), value: coach)
+                infoRow(label: l10n.t("Arena", "主场馆"), value: arena)
+                infoRow(label: l10n.t("Founded", "成立"), value: background?.yearFounded.map(String.init) ?? "–")
+                infoRow(label: l10n.t("GM", "总经理"), value: background?.gm ?? "–")
+                infoRow(label: l10n.t("Owner", "老板"), value: background?.owner ?? "–")
             }
         }
-        .padding(10)
+        .padding(8)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
 
-    private func infoCell(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func infoRow(label: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(label)
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(.tertiary)
+                .frame(width: 44, alignment: .leading)
             Text(value.isEmpty ? "–" : value)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(palette.primaryText)
                 .lineLimit(2)
-                .minimumScaleFactor(0.82)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(7)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.04))
         )
     }
@@ -883,14 +880,14 @@ struct TeamHubView: View {
                     }
                 }
 
-                HStack(spacing: 8) {
-                    metaCapsule("\(l10n.t("Conf. titles", "分区冠军")) \(confCount)")
-                    metaCapsule("\(l10n.t("Div. titles", "赛区冠军")) \(divCount)")
+                HStack(spacing: 4) {
+                    metaCapsule("\(l10n.t("Conf", "分区")) \(confCount)")
+                    metaCapsule("\(l10n.t("Div", "赛区")) \(divCount)")
                     Spacer(minLength: 0)
                 }
             }
         }
-        .padding(10)
+        .padding(8)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
@@ -932,7 +929,7 @@ struct TeamHubView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(8)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
@@ -963,7 +960,7 @@ struct TeamHubView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(8)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
@@ -984,7 +981,7 @@ struct TeamHubView: View {
     // MARK: - Shared chrome
 
     private var sectionCardBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         return ZStack {
             if colorScheme == .light {
                 shape.fill(.ultraThinMaterial)
@@ -1004,7 +1001,7 @@ struct TeamHubView: View {
     }
 
     private var sectionCardBorder: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         return Group {
             if colorScheme == .light {
                 shape.strokeBorder(palette.lightGlacierRimGradient(), lineWidth: 1)
@@ -1025,7 +1022,7 @@ struct TeamHubView: View {
                 .controlSize(.small)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding(8)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
@@ -1041,7 +1038,7 @@ struct TeamHubView: View {
                 .controlSize(.small)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding(8)
         .background(sectionCardBackground)
         .overlay(sectionCardBorder)
     }
@@ -1081,7 +1078,7 @@ private struct TeamHubFlowLayout: Layout {
     }
 
     private func arrange(proposal: ProposedViewSize, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
-        let maxWidth = proposal.width ?? 296
+        let maxWidth = proposal.width ?? 160
         var origins: [CGPoint] = []
         var x: CGFloat = 0
         var y: CGFloat = 0

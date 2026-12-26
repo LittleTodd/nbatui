@@ -54,8 +54,14 @@ final class StandingsWindowController {
             onClose: { [weak self] in
                 self?.closeAnimated()
             },
-            onSelectTeam: { entry in
-                model.openTeamHub(standing: entry)
+            onSelectTeam: { [weak self] entry, globalRowRect in
+                guard let self else { return }
+                let screenRect = self.convertSwiftUIRectToScreen(globalRowRect)
+                model.openTeamHub(
+                    standing: entry,
+                    anchorWindow: self.panel,
+                    anchorScreenRect: screenRect
+                )
             }
         )
 
@@ -182,6 +188,18 @@ final class StandingsWindowController {
             anchor.removeChildWindow(panel)
         }
         attachedAnchorWindow = nil
+    }
+
+    private func convertSwiftUIRectToScreen(_ swiftUIRect: CGRect) -> NSRect? {
+        guard let panel, !swiftUIRect.isEmpty else { return nil }
+        let contentHeight = panel.contentView?.bounds.height ?? panel.frame.height
+        let inWindow = NSRect(
+            x: swiftUIRect.minX,
+            y: contentHeight - swiftUIRect.maxY,
+            width: swiftUIRect.width,
+            height: swiftUIRect.height
+        )
+        return panel.convertToScreen(inWindow)
     }
 
     private func resolvedFrame(below anchorWindow: NSWindow?) -> NSRect {

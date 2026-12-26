@@ -18,7 +18,7 @@ struct StandingsView: View {
     @Bindable var presentationState: StandingsPresentationState
     var maxHeight: CGFloat = 560
     var onClose: () -> Void
-    var onSelectTeam: ((StandingEntry) -> Void)? = nil
+    var onSelectTeam: ((StandingEntry, CGRect) -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -274,96 +274,88 @@ struct StandingsView: View {
         let tricode = resolvedTricode(for: entry)
         let isFavorite = !model.favoriteTeamTricode.isEmpty
             && tricode.caseInsensitiveCompare(model.favoriteTeamTricode) == .orderedSame
+        let isSelected = model.teamHub.selectedTeam?.teamId == entry.teamId
         let isPlayoffSeed = entry.playoffRank >= 1 && entry.playoffRank <= 6
         let isPlayInSeed = entry.playoffRank >= 7 && entry.playoffRank <= 10
         let streakText = entry.currentStreak.trimmingCharacters(in: .whitespacesAndNewlines)
         let isWinStreak = streakText.uppercased().hasPrefix("W")
         let isLossStreak = streakText.uppercased().hasPrefix("L")
 
-        return HStack(spacing: 5) {
-            Text("\(entry.playoffRank)")
-                .font(typography.score(size: 11, weight: isPlayoffSeed ? .bold : .semibold))
-                .monospacedDigit()
-                .foregroundStyle(
-                    isPlayoffSeed
-                        ? Color.primary
-                        : (isPlayInSeed ? Color.orange : Color.secondary)
-                )
-                .frame(width: 18, alignment: .center)
-
-            HStack(spacing: 6) {
-                TeamLogoView(tricode: tricode, size: 16)
-                Text(displayName(for: entry))
-                    .font(typography.teamName(size: 11.5, weight: isFavorite ? .bold : .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.88)
-                if isFavorite {
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(.yellow)
-                }
+        return StandingsRowButton(
+            isFavorite: isFavorite,
+            isSelected: isSelected,
+            index: index,
+            tooltip: l10n.t("View team", "查看球队"),
+            onSelect: { globalRect in
+                onSelectTeam?(entry, globalRect)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        ) {
+            HStack(spacing: 5) {
+                Text("\(entry.playoffRank)")
+                    .font(typography.score(size: 11, weight: isPlayoffSeed ? .bold : .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        isPlayoffSeed
+                            ? Color.primary
+                            : (isPlayInSeed ? Color.orange : Color.secondary)
+                    )
+                    .frame(width: 18, alignment: .center)
 
-            Text("\(entry.wins)")
-                .font(typography.score(size: 11.5, weight: .semibold))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .frame(width: 24, alignment: .trailing)
+                HStack(spacing: 6) {
+                    TeamLogoView(tricode: tricode, size: 16)
+                    Text(displayName(for: entry))
+                        .font(typography.teamName(size: 11.5, weight: isFavorite ? .bold : .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.88)
+                    if isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 8.5))
+                            .foregroundStyle(.yellow)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text("\(entry.losses)")
-                .font(typography.score(size: 11.5, weight: .medium))
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .foregroundStyle(.secondary)
-                .frame(width: 24, alignment: .trailing)
+                Text("\(entry.wins)")
+                    .font(typography.score(size: 11.5, weight: .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .frame(width: 24, alignment: .trailing)
 
-            Text(formattedWinPct(wins: entry.wins, losses: entry.losses))
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .trailing)
+                Text("\(entry.losses)")
+                    .font(typography.score(size: 11.5, weight: .medium))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, alignment: .trailing)
 
-            Text(formattedGamesBack(entry: entry, leader: leader))
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .trailing)
+                Text(formattedWinPct(wins: entry.wins, losses: entry.losses))
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, alignment: .trailing)
 
-            Text(entry.l10.isEmpty ? "–" : entry.l10)
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 32, alignment: .trailing)
+                Text(formattedGamesBack(entry: entry, leader: leader))
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, alignment: .trailing)
 
-            Text(streakText.isEmpty ? "–" : streakText)
-                .font(.caption2.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(
-                    isWinStreak ? Color.green : (isLossStreak ? Color.red : Color.secondary)
-                )
-                .frame(width: 32, alignment: .trailing)
+                Text(entry.l10.isEmpty ? "–" : entry.l10)
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, alignment: .trailing)
+
+                Text(streakText.isEmpty ? "–" : streakText)
+                    .font(.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        isWinStreak ? Color.green : (isLossStreak ? Color.red : Color.secondary)
+                    )
+                    .frame(width: 32, alignment: .trailing)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4.5)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(
-                    isFavorite
-                        ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12)
-                        : (index.isMultiple(of: 2)
-                            ? Color.clear
-                            : Color.primary.opacity(colorScheme == .dark ? 0.03 : 0.025))
-                )
-                .padding(.horizontal, 4)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onSelectTeam?(entry)
-        }
-        .pointerStyle(.link)
-        .help(l10n.t("View team", "查看球队"))
     }
 
     private func cutoffDivider(label: String) -> some View {
@@ -433,5 +425,60 @@ struct StandingsView: View {
         } else if entry.conference.caseInsensitiveCompare("East") == .orderedSame {
             selectedTab = .east
         }
+    }
+}
+
+private struct StandingsRowButton<Content: View>: View {
+    let isFavorite: Bool
+    let isSelected: Bool
+    let index: Int
+    let tooltip: String
+    let onSelect: (CGRect) -> Void
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var rowGlobalRect: CGRect = .zero
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button {
+            onSelect(rowGlobalRect)
+        } label: {
+            content()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(rowFillColor)
+                        .padding(.horizontal, 4)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .global)
+        } action: { newRect in
+            rowGlobalRect = newRect
+        }
+        .help(tooltip)
+    }
+
+    private var rowFillColor: Color {
+        if isSelected {
+            return Color.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.20)
+        }
+        if isFavorite {
+            return Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12)
+        }
+        if isHovered {
+            return Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06)
+        }
+        return index.isMultiple(of: 2)
+            ? Color.clear
+            : Color.primary.opacity(colorScheme == .dark ? 0.03 : 0.025)
     }
 }

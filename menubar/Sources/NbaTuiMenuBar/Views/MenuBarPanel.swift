@@ -544,8 +544,7 @@ struct MenuBarPanel: View {
             language: model.appLanguage,
             halftimeTickerText: model.halftimeTickerByGameId[game.gameId],
             onTogglePin: model.canPin(game) ? { model.togglePin(for: game) } : nil,
-            onSelect: { model.openGameDetail(game) },
-            onViewTeam: { team in model.openTeamHub(gameTeam: team) }
+            onSelect: { model.openGameDetail(game) }
         )
     }
 

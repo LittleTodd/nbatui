@@ -15,6 +15,7 @@ final class TeamHubWindowController {
     private var panel: NSPanel?
     private weak var attachedAnchorWindow: NSWindow?
     private weak var model: MenubarModel?
+    private var anchorRelativeRect: NSRect?
     private let presentationState = TeamHubPresentationState()
     private var animationTask: Task<Void, Never>?
     private var outsideClickTask: Task<Void, Never>?
@@ -22,8 +23,8 @@ final class TeamHubWindowController {
     private var eventMonitor: Any?
     private var openGeneration: Int = 0
 
-    let panelWidth: CGFloat = 340
-    let panelHeight: CGFloat = 352
+    let panelWidth: CGFloat = 198
+    let panelHeight: CGFloat = 268
 
     private init() {}
 
@@ -36,7 +37,7 @@ final class TeamHubWindowController {
         return panel.frame
     }
 
-    func show(model: MenubarModel, anchorWindow: NSWindow?) {
+    func show(model: MenubarModel, anchorWindow: NSWindow?, anchorScreenRect: NSRect? = nil) {
         animationTask?.cancel()
         animationTask = nil
         outsideClickTask?.cancel()
@@ -46,11 +47,25 @@ final class TeamHubWindowController {
         self.model = model
 
         let resolvedAnchor = anchorWindow ?? model.mainPanelWindow
+        if let resolvedAnchor, let anchorScreenRect {
+            anchorRelativeRect = resolvedAnchor.convertFromScreen(anchorScreenRect)
+        } else {
+            anchorRelativeRect = nil
+        }
+
+        let targetFrame = resolvedFrame(beside: resolvedAnchor, anchorScreenRect: anchorScreenRect)
 
         if let panel, panel.isVisible {
             if attachedAnchorWindow !== resolvedAnchor, let resolvedAnchor {
                 detachFromAnchor()
                 attach(panel: panel, to: resolvedAnchor)
+            }
+            if panel.frame != targetFrame {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.16
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    panel.animator().setFrame(targetFrame, display: true)
+                }
             }
             presentationState.isPresented = true
             panel.orderFront(nil)
@@ -60,7 +75,6 @@ final class TeamHubWindowController {
 
         presentationState.isPresented = false
 
-        let targetFrame = resolvedFrame(beside: resolvedAnchor)
         let rootView = TeamHubView(
             model: model,
             presentationState: presentationState,
@@ -217,7 +231,11 @@ final class TeamHubWindowController {
 
     private func repositionIfNeeded() {
         guard let panel, panel.isVisible else { return }
-        let frame = resolvedFrame(beside: attachedAnchorWindow)
+        let currentScreenRect: NSRect? = {
+            guard let anchor = attachedAnchorWindow, let relative = anchorRelativeRect else { return nil }
+            return anchor.convertToScreen(relative)
+        }()
+        let frame = resolvedFrame(beside: attachedAnchorWindow, anchorScreenRect: currentScreenRect)
         panel.setFrame(frame, display: true)
     }
 
@@ -282,53 +300,50 @@ final class TeamHubWindowController {
         }
     }
 
-    private func resolvedFrame(beside anchorWindow: NSWindow?) -> NSRect {
+    private func resolvedFrame(beside anchorWindow: NSWindow?, anchorScreenRect: NSRect?) -> NSRect {
         let width = panelWidth
         let height = panelHeight
         let gap: CGFloat = 8
         let inset: CGFloat = 8
 
-        let anchorFrame = anchorWindow?.frame
-        var union = anchorFrame
-        if let standings = StandingsWindowController.shared.visibleFrame {
-            if let current = union {
-                union = current.union(standings)
-            } else {
-                union = standings
-            }
-        }
-
+        let referenceFrame = anchorWindow?.frame ?? StandingsWindowController.shared.visibleFrame
         let screen = (anchorWindow?.screen ?? NSScreen.main)?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
-        guard let union else {
+        guard let referenceFrame else {
             let x = screen.midX - width / 2
             let y = screen.midY - height / 2
             return NSRect(x: x, y: y, width: width, height: height)
         }
 
-        let rightX = union.maxX + gap
-        let leftX = union.minX - gap - width
-        let fitsRight = rightX + width <= screen.maxX - inset
+        // Prefer the left side of the Standings row (closest to the team name column).
+        let leftX = referenceFrame.minX - gap - width
+        let rightX = referenceFrame.maxX + gap
         let fitsLeft = leftX >= screen.minX + inset
+        let fitsRight = rightX + width <= screen.maxX - inset
 
         let rawX: CGFloat
-        if fitsRight {
-            rawX = rightX
-        } else if fitsLeft {
+        if fitsLeft {
             rawX = leftX
+        } else if fitsRight {
+            rawX = rightX
         } else {
-            let rightSpace = screen.maxX - union.maxX
-            let leftSpace = union.minX - screen.minX
-            rawX = rightSpace >= leftSpace ? rightX : leftX
+            let leftSpace = referenceFrame.minX - screen.minX
+            let rightSpace = screen.maxX - referenceFrame.maxX
+            rawX = leftSpace >= rightSpace ? leftX : rightX
         }
 
         let minX = screen.minX + inset
         let maxX = max(minX, screen.maxX - width - inset)
         let clampedX = min(max(rawX, minX), maxX)
 
-        let preferredTop = (anchorFrame ?? union).maxY
-        let rawY = preferredTop - height
+        // Vertically align the compact hero band right beside the clicked team row.
+        let rawY: CGFloat
+        if let rowRect = anchorScreenRect {
+            rawY = rowRect.midY - (height - 42)
+        } else {
+            rawY = referenceFrame.maxY - height
+        }
         let minY = screen.minY + inset
         let maxY = max(minY, screen.maxY - height - inset)
         let clampedY = min(max(rawY, minY), maxY)
