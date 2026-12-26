@@ -1291,33 +1291,6 @@ final class MenubarModel {
         FileManager.default.fileExists(atPath: BackendSupervisor.logFileURL.path)
     }
 
-    func copyTodayScores() {
-        let orderedGames = liveGames + scheduledGames + finalGames
-        guard !orderedGames.isEmpty else { return }
-
-        let dateLabel = GameTimeFormatter.headerDateLabel(for: selectedDate, locale: appLanguage.locale)
-        var lines = ["NBA · \(dateLabel)"]
-
-        for game in orderedGames {
-            let away = game.awayTeam.teamTricode
-            let home = game.homeTeam.teamTricode
-            if game.isLive {
-                let status = Self.liveStatusText(for: game)
-                lines.append("\(away) \(game.awayTeam.score) – \(game.homeTeam.score) \(home) (\(status))")
-            } else if game.isFinal {
-                let status = Self.finalStatusText(for: game)
-                lines.append("\(away) \(game.awayTeam.score) – \(game.homeTeam.score) \(home) (\(status))")
-            } else {
-                let tipOff = GameTimeFormatter.formattedScheduledTime(for: game)
-                lines.append("\(away) @ \(home) (\(tipOff))")
-            }
-        }
-
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(lines.joined(separator: "\n"), forType: .string)
-    }
-
     func openBackendLog() {
         let logURL = BackendSupervisor.logFileURL
         guard FileManager.default.fileExists(atPath: logURL.path) else { return }
