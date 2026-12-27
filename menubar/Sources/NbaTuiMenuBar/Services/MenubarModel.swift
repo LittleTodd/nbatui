@@ -51,6 +51,7 @@ final class MenubarModel {
             UserDefaults.standard.set(favoriteTeamTricode, forKey: DefaultsKey.favoriteTeamTricode)
             if oldValue != favoriteTeamTricode {
                 rebuildDisplayedSections()
+                updateClutchPulseTask()
             }
         }
     }
@@ -67,7 +68,11 @@ final class MenubarModel {
         }
     }
 
-    var todayGames: [Game] = []
+    var todayGames: [Game] = [] {
+        didSet {
+            updateClutchPulseTask()
+        }
+    }
     var browsedGames: [Game] = []
     var selectedDate: Date
     private(set) var selectedDateString: String
@@ -91,7 +96,13 @@ final class MenubarModel {
     }
     var statusNotice: String?
     var dismissedBannerKey: String?
-    var pinnedGameId: String?
+    var pinnedGameId: String? {
+        didSet {
+            updateClutchPulseTask()
+        }
+    }
+    private(set) var clutchPulseStep: Int? = nil
+    private(set) var reduceMotionEnabled: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     var popoverOpenCount: Int = 0
     var launchAtLoginStatus: SMAppService.Status = .notRegistered
     var iconFillProgress: Double = 0.0
@@ -148,6 +159,7 @@ final class MenubarModel {
     private var standingsFetchIsForced: Bool = false
     private var postGameStandingsRefreshTask: Task<Void, Never>?
     private var cacheSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var clutchPulseTask: Task<Void, Never>?
     private var knownFinalGamesDate: String = ""
     private var knownTodayFinalGameIds: Set<String> = []
     private var dateLoadSequence: Int = 0
@@ -164,6 +176,7 @@ final class MenubarModel {
     private var hasStarted: Bool = false
     private var wakeObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
+    @ObservationIgnored private var accessibilityObserver: NSObjectProtocol?
 
     init(
         dataClient: NbaDataClient = NbaDataClient(),
@@ -234,6 +247,60 @@ final class MenubarModel {
     /// True when any live game on today's slate is in official NBA clutch time.
     var isAnyClutchLive: Bool {
         todayGames.contains { $0.isLive && $0.isClutchTime }
+    }
+
+    private var shouldPulseClutchScoreboard: Bool {
+        isAnyClutchLive && selectedTickerGame?.isLive == true && !reduceMotionEnabled
+    }
+
+    private static let clutchPulseSchedule: [(step: Int, durationMs: Int)] = [
+        (0, 92),
+        (1, 92),
+        (2, 92),
+        (3, 92),
+        (4, 92),
+        (5, 640)
+    ]
+
+    /// Drives the menu bar clutch heartbeat from a regular MainActor async loop
+    /// instead of SwiftUI's `TimelineView(.animation)` inside `MenuBarExtra`'s label.
+    /// `MenuBarExtraHost.requestUpdate(after:)` re-enqueues synchronously onto
+    /// `UpdateGroup.dispatchActions()` for `.animation` timelines, which livelocks
+    /// the main thread and prevents the autorelease pool from draining.
+    private func updateClutchPulseTask() {
+        guard shouldPulseClutchScoreboard else {
+            clutchPulseTask?.cancel()
+            clutchPulseTask = nil
+            if clutchPulseStep != nil {
+                clutchPulseStep = nil
+            }
+            return
+        }
+
+        guard clutchPulseTask == nil else { return }
+
+        clutchPulseTask = Task { @MainActor [weak self] in
+            var index = 0
+            while !Task.isCancelled {
+                guard let self, self.shouldPulseClutchScoreboard else { break }
+                let entry = Self.clutchPulseSchedule[index]
+                if self.clutchPulseStep != entry.step {
+                    self.clutchPulseStep = entry.step
+                }
+                index = (index + 1) % Self.clutchPulseSchedule.count
+                do {
+                    try await Task.sleep(for: .milliseconds(entry.durationMs))
+                } catch {
+                    break
+                }
+            }
+            if let self {
+                self.clutchPulseTask = nil
+                if !self.shouldPulseClutchScoreboard, self.clutchPulseStep != nil {
+                    self.clutchPulseStep = nil
+                }
+            }
+        }
     }
 
     private func rebuildDisplayedSections() {
@@ -1630,6 +1697,21 @@ final class MenubarModel {
                 self?.handleWillTerminate()
             }
         }
+
+        accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let next = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                if self.reduceMotionEnabled != next {
+                    self.reduceMotionEnabled = next
+                }
+                self.updateClutchPulseTask()
+            }
+        }
     }
 
     private func handleWillTerminate() {
@@ -1647,6 +1729,8 @@ final class MenubarModel {
         postGameStandingsRefreshTask = nil
         cacheSaveTask?.cancel()
         cacheSaveTask = nil
+        clutchPulseTask?.cancel()
+        clutchPulseTask = nil
         TeamHubWindowController.shared.closeImmediately()
         teamHub.resetVisibleState()
         if !cachedGamesByDate.isEmpty || !standingsByTeamId.isEmpty {
@@ -1665,6 +1749,10 @@ final class MenubarModel {
         if let terminateObserver {
             NotificationCenter.default.removeObserver(terminateObserver)
             self.terminateObserver = nil
+        }
+        if let accessibilityObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
+            self.accessibilityObserver = nil
         }
 
         backendSupervisor.stopBackendOnQuit()

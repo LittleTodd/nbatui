@@ -8,26 +8,21 @@ struct MenuBarLabel: View {
 
     var body: some View {
         let clutchActive = isClutchScoreboardActive
-        let shouldPulse = clutchActive && !reduceMotionEnabled
+        let reduceMotion = reduceMotionEnabled
+        let phaseStep = (clutchActive && !reduceMotion) ? model.clutchPulseStep : nil
+        let image = resolvedMenuBarImage(
+            clutchPulseStep: phaseStep,
+            clutchStaticIndicator: clutchActive && reduceMotion
+        )
 
-        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !shouldPulse)) { context in
-            let phaseStep = shouldPulse
-                ? MenuBarScoreboardRenderer.clutchPhaseStep(at: context.date)
-                : nil
-            let image = resolvedMenuBarImage(
-                clutchPulseStep: phaseStep,
-                clutchStaticIndicator: clutchActive && reduceMotionEnabled
-            )
-
-            Image(nsImage: image)
-                .renderingMode(image.isTemplate ? .template : .original)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(accessibilityLabelText(clutchActive: clutchActive))
-        }
+        Image(nsImage: image)
+            .renderingMode(image.isTemplate ? .template : .original)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityLabelText(clutchActive: clutchActive))
     }
 
     private var reduceMotionEnabled: Bool {
-        accessibilityReduceMotion || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        accessibilityReduceMotion || model.reduceMotionEnabled
     }
 
     private var isClutchScoreboardActive: Bool {

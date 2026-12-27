@@ -55,6 +55,7 @@ struct EmptyCourtOffDayView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isPopoverVisible) private var isPopoverVisible
 
     private enum DropPhase: Equatable {
         case idle
@@ -111,7 +112,7 @@ struct EmptyCourtOffDayView: View {
                     EmptyView()
 
                 case let .animating(startDate):
-                    TimelineView(.animation(paused: false)) { context in
+                    TimelineView(.animation(paused: !isPopoverVisible)) { context in
                         let elapsed = max(0, context.date.timeIntervalSince(startDate))
                         let state = computeBallPhysics(
                             elapsed: elapsed,

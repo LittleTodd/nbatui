@@ -972,10 +972,12 @@ private struct RivalryClashBackdrop: View {
     let colorScheme: ColorScheme
     let reduceMotion: Bool
 
+    @Environment(\.isPopoverVisible) private var isPopoverVisible
+
     private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
-        if isLive && !reduceMotion {
+        if isLive && !reduceMotion && isPopoverVisible {
             TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 let drift = sin(t * 1.15) * 0.022

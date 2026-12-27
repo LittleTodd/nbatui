@@ -788,6 +788,8 @@ private struct TipOffSpotlightOverlay: View {
     let colorScheme: ColorScheme
     let reduceMotion: Bool
 
+    @Environment(\.isPopoverVisible) private var isPopoverVisible
+
     private var isDark: Bool { colorScheme == .dark }
 
     var body: some View {
@@ -813,7 +815,7 @@ private struct TipOffSpotlightOverlay: View {
                     }
 
                     // Diagonal arena spotlight sweep
-                    if reduceMotion {
+                    if reduceMotion || !isPopoverVisible {
                         LinearGradient(
                             colors: [
                                 .clear,
@@ -862,11 +864,17 @@ private struct HalftimeMarqueeBar: View {
     let isPaused: Bool
     let colorScheme: ColorScheme
 
-    @State private var accumulatedOffset: CGFloat = 0
-    @State private var lastTickDate: Date? = nil
+    @Environment(\.isPopoverVisible) private var isPopoverVisible
+    @State private var originDate: Date = Date()
+    @State private var pausedDuration: TimeInterval = 0
+    @State private var pausedAt: Date? = nil
 
     private let gap: CGFloat = 32
     private let speed: CGFloat = 28 // pt/s
+
+    private var effectivelyPaused: Bool {
+        isPaused || !isPopoverVisible
+    }
 
     private var textColor: Color {
         colorScheme == .dark
@@ -877,39 +885,25 @@ private struct HalftimeMarqueeBar: View {
     var body: some View {
         // Render inside Canvas so the marquee has zero SwiftUI child layout width
         // and can never expand the parent card beyond its grid column.
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused)) { context in
-            Canvas { gfx, size in
-                guard size.width > 1, size.height > 1 else { return }
-
-                let styled = Text(text)
-                    .font(.system(size: 9.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(textColor)
-                let resolved = gfx.resolve(styled)
-                let textWidth = resolved.measure(
-                    in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: size.height)
-                ).width
-                let midY = size.height / 2
-
-                if textWidth > size.width - 4 {
-                    let cycleLength = max(1, textWidth + gap)
-                    let xOffset = accumulatedOffset.truncatingRemainder(dividingBy: cycleLength)
-                    gfx.draw(resolved, at: CGPoint(x: -xOffset, y: midY), anchor: .leading)
-                    gfx.draw(resolved, at: CGPoint(x: -xOffset + cycleLength, y: midY), anchor: .leading)
-                } else {
-                    gfx.draw(resolved, at: CGPoint(x: 0, y: midY), anchor: .leading)
-                }
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: effectivelyPaused)) { context in
+            let activeDate = pausedAt ?? context.date
+            let elapsed = max(0, activeDate.timeIntervalSince(originDate) - pausedDuration)
+            marqueeCanvas(scrollOffset: CGFloat(elapsed) * speed)
+        }
+        .onAppear {
+            if effectivelyPaused && pausedAt == nil {
+                pausedAt = Date()
             }
-            .onChange(of: context.date) { _, newDate in
-                guard !isPaused else {
-                    lastTickDate = nil
-                    return
+        }
+        .onChange(of: effectivelyPaused) { _, nowPaused in
+            let now = Date()
+            if nowPaused {
+                if pausedAt == nil {
+                    pausedAt = now
                 }
-                if let prev = lastTickDate {
-                    let dt = min(0.1, max(0, newDate.timeIntervalSince(prev)))
-                    accumulatedOffset += CGFloat(dt) * speed
-                }
-                lastTickDate = newDate
+            } else if let startedPause = pausedAt {
+                pausedDuration += max(0, now.timeIntervalSince(startedPause))
+                pausedAt = nil
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity)
@@ -924,14 +918,36 @@ private struct HalftimeMarqueeBar: View {
                     .frame(width: 8)
             }
         }
-        .onChange(of: isPaused) { _, paused in
-            if paused {
-                lastTickDate = nil
-            }
-        }
         .onChange(of: text) { _, _ in
-            accumulatedOffset = 0
-            lastTickDate = nil
+            let now = Date()
+            originDate = now
+            pausedDuration = 0
+            pausedAt = effectivelyPaused ? now : nil
+        }
+    }
+
+    private func marqueeCanvas(scrollOffset: CGFloat) -> some View {
+        Canvas { gfx, size in
+            guard size.width > 1, size.height > 1 else { return }
+
+            let styled = Text(text)
+                .font(.system(size: 9.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(textColor)
+            let resolved = gfx.resolve(styled)
+            let textWidth = resolved.measure(
+                in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: size.height)
+            ).width
+            let midY = size.height / 2
+
+            if textWidth > size.width - 4 {
+                let cycleLength = max(1, textWidth + gap)
+                let xOffset = scrollOffset.truncatingRemainder(dividingBy: cycleLength)
+                gfx.draw(resolved, at: CGPoint(x: -xOffset, y: midY), anchor: .leading)
+                gfx.draw(resolved, at: CGPoint(x: -xOffset + cycleLength, y: midY), anchor: .leading)
+            } else {
+                gfx.draw(resolved, at: CGPoint(x: 0, y: midY), anchor: .leading)
+            }
         }
     }
 }

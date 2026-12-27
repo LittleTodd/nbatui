@@ -8,6 +8,7 @@ struct MenuBarPanel: View {
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var measuredGamesHeight: CGFloat = 0
     @State private var hostWindow: NSWindow?
+    @State private var isPopoverVisible: Bool = false
     @State private var dateSlideForward: Bool = true
     @State private var dateCascadeGeneration: Int = 0
     @State private var refreshSpinAngle: Double = 0
@@ -75,16 +76,24 @@ struct MenuBarPanel: View {
         }
         .padding(14)
         .frame(width: 404)
+        .environment(\.isPopoverVisible, isPopoverVisible)
         .background {
             ZStack {
-                PanelWindowAccessor { resolved in
-                    if hostWindow !== resolved {
-                        hostWindow = resolved
+                PanelWindowAccessor(
+                    onResolve: { resolved in
+                        if hostWindow !== resolved {
+                            hostWindow = resolved
+                        }
+                        if model.mainPanelWindow !== resolved {
+                            model.mainPanelWindow = resolved
+                        }
+                    },
+                    onVisibilityChange: { visible in
+                        if isPopoverVisible != visible {
+                            isPopoverVisible = visible
+                        }
                     }
-                    if model.mainPanelWindow !== resolved {
-                        model.mainPanelWindow = resolved
-                    }
-                }
+                )
                 palette.panelBackdrop
                 if case .games = model.currentRoute {
                     multiDayKeyboardShortcuts
@@ -92,10 +101,14 @@ struct MenuBarPanel: View {
             }
         }
         .onAppear {
+            if let hostWindow {
+                isPopoverVisible = hostWindow.isVisible
+            }
             model.popoverDidOpen()
             updateDateLoadPendingCue(isPending: model.isDateLoadPending)
         }
         .onDisappear {
+            isPopoverVisible = false
             StandingsWindowController.shared.closeImmediately()
             TeamHubWindowController.shared.closeImmediately()
         }
@@ -923,20 +936,79 @@ private struct StaggeredGameCard<Content: View>: View {
     }
 }
 
+private struct PopoverVisibilityKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+extension EnvironmentValues {
+    var isPopoverVisible: Bool {
+        get { self[PopoverVisibilityKey.self] }
+        set { self[PopoverVisibilityKey.self] = newValue }
+    }
+}
+
 private struct PanelWindowAccessor: NSViewRepresentable {
     let onResolve: (NSWindow?) -> Void
+    let onVisibilityChange: (Bool) -> Void
+
+    @MainActor
+    final class Coordinator: NSObject {
+        private var windowObservation: NSKeyValueObservation?
+        private weak var observedWindow: NSWindow?
+        var onVisibilityChange: (Bool) -> Void
+
+        init(onVisibilityChange: @escaping (Bool) -> Void) {
+            self.onVisibilityChange = onVisibilityChange
+        }
+
+        func attach(to window: NSWindow?) {
+            guard observedWindow !== window else { return }
+            windowObservation?.invalidate()
+            windowObservation = nil
+            observedWindow = window
+
+            guard let window else {
+                onVisibilityChange(false)
+                return
+            }
+
+            onVisibilityChange(window.isVisible)
+            windowObservation = window.observe(\.isVisible, options: [.new]) { [weak self] win, _ in
+                MainActor.assumeIsolated {
+                    self?.onVisibilityChange(win.isVisible)
+                }
+            }
+        }
+
+        nonisolated deinit {
+            MainActor.assumeIsolated {
+                windowObservation?.invalidate()
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onVisibilityChange: onVisibilityChange)
+    }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
+        let coordinator = context.coordinator
         Task { @MainActor [weak view] in
-            onResolve(view?.window)
+            let win = view?.window
+            onResolve(win)
+            coordinator.attach(to: win)
         }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onVisibilityChange = onVisibilityChange
         Task { @MainActor [weak nsView] in
-            onResolve(nsView?.window)
+            let win = nsView?.window
+            onResolve(win)
+            coordinator.attach(to: win)
         }
     }
 }
