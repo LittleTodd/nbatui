@@ -32,6 +32,10 @@ final class StandingsWindowController {
         return panel.frame
     }
 
+    func owns(_ window: NSWindow) -> Bool {
+        window === panel
+    }
+
     func toggle(model: MenubarModel, anchorWindow: NSWindow?) {
         if isVisible {
             closeAnimated()
@@ -46,7 +50,8 @@ final class StandingsWindowController {
 
         presentationState.isPresented = false
 
-        let targetFrame = resolvedFrame(below: anchorWindow)
+        let resolvedAnchor = anchorWindow ?? model.resolvedMainPanelWindow()
+        let targetFrame = resolvedFrame(below: resolvedAnchor)
         let rootView = StandingsView(
             model: model,
             presentationState: presentationState,
@@ -87,7 +92,7 @@ final class StandingsWindowController {
             newPanel.backgroundColor = .clear
             newPanel.isOpaque = false
             newPanel.hasShadow = false
-            newPanel.level = anchorWindow?.level ?? .popUpMenu
+            newPanel.level = resolvedAnchor?.level ?? .popUpMenu
             newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             newPanel.contentViewController = hostingController
             newPanel.setFrame(targetFrame, display: true)
@@ -96,11 +101,11 @@ final class StandingsWindowController {
             activePanel = newPanel
         }
 
-        if let anchorWindow {
-            activePanel.level = anchorWindow.level
-            anchorWindow.addChildWindow(activePanel, ordered: .above)
-            attachedAnchorWindow = anchorWindow
-            observeAnchorWindow(anchorWindow)
+        if let resolvedAnchor {
+            activePanel.level = resolvedAnchor.level
+            resolvedAnchor.addChildWindow(activePanel, ordered: .above)
+            attachedAnchorWindow = resolvedAnchor
+            observeAnchorWindow(resolvedAnchor)
         }
 
         activePanel.orderFront(nil)

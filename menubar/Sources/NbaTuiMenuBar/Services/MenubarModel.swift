@@ -936,13 +936,15 @@ final class MenubarModel {
         teamHub.resetVisibleState()
     }
 
-    private func resolvedMainPanelWindow() -> NSWindow? {
+    func resolvedMainPanelWindow() -> NSWindow? {
         if let mainPanelWindow, mainPanelWindow.isVisible {
             return mainPanelWindow
         }
         return NSApp.windows
             .filter { window in
-                window.isVisible && abs(window.frame.width - 404) < 1.5
+                window.isVisible
+                    && !StandingsWindowController.shared.owns(window)
+                    && abs(window.frame.width - 404) < 1.5
             }
             .max(by: { $0.frame.maxY < $1.frame.maxY })
     }

@@ -1017,13 +1017,37 @@ private struct PanelWindowAccessor: NSViewRepresentable {
     let onVisibilityChange: (Bool) -> Void
 
     @MainActor
+    final class WindowObservingView: NSView {
+        var onWindowChange: (() -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindowChange?()
+        }
+    }
+
+    @MainActor
     final class Coordinator: NSObject {
         private var windowObservation: NSKeyValueObservation?
         private weak var observedWindow: NSWindow?
+        var onResolve: (NSWindow?) -> Void
         var onVisibilityChange: (Bool) -> Void
 
-        init(onVisibilityChange: @escaping (Bool) -> Void) {
+        init(
+            onResolve: @escaping (NSWindow?) -> Void,
+            onVisibilityChange: @escaping (Bool) -> Void
+        ) {
+            self.onResolve = onResolve
             self.onVisibilityChange = onVisibilityChange
+        }
+
+        func scheduleSync(for view: NSView?) {
+            Task { @MainActor [weak self, weak view] in
+                guard let self else { return }
+                let win = view?.window
+                self.onResolve(win)
+                self.attach(to: win)
+            }
         }
 
         func attach(to window: NSWindow?) {
@@ -1053,27 +1077,26 @@ private struct PanelWindowAccessor: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onVisibilityChange: onVisibilityChange)
+        Coordinator(onResolve: onResolve, onVisibilityChange: onVisibilityChange)
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
+    func makeNSView(context: Context) -> WindowObservingView {
+        let view = WindowObservingView(frame: .zero)
         let coordinator = context.coordinator
-        Task { @MainActor [weak view] in
-            let win = view?.window
-            onResolve(win)
-            coordinator.attach(to: win)
+        view.onWindowChange = { [weak coordinator, weak view] in
+            coordinator?.scheduleSync(for: view)
         }
+        coordinator.scheduleSync(for: view)
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
+    func updateNSView(_ nsView: WindowObservingView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.onResolve = onResolve
         coordinator.onVisibilityChange = onVisibilityChange
-        Task { @MainActor [weak nsView] in
-            let win = nsView?.window
-            onResolve(win)
-            coordinator.attach(to: win)
+        nsView.onWindowChange = { [weak coordinator, weak nsView] in
+            coordinator?.scheduleSync(for: nsView)
         }
+        coordinator.scheduleSync(for: nsView)
     }
 }
