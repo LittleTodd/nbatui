@@ -20,7 +20,6 @@ struct GameRowView: View {
     @State private var isHovered: Bool = false
     @State private var hoverPoint: CGPoint? = nil
     @State private var cardSize: CGSize = .zero
-    @State private var isLivePulsing: Bool = false
     @State private var isTapped: Bool = false
     @State private var awayScoreFlashing: Bool = false
     @State private var homeScoreFlashing: Bool = false
@@ -721,18 +720,7 @@ struct GameRowView: View {
             let info = livePeriodAndClock
             VStack(spacing: 2) {
                 HStack(spacing: 3) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 4.5, height: 4.5)
-                        .opacity(isLivePulsing ? 0.35 : 1.0)
-                        .onAppear {
-                            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                                isLivePulsing = true
-                            }
-                        }
-                        .onDisappear {
-                            isLivePulsing = false
-                        }
+                    LivePulseDot(size: 4.5)
 
                     Text(info.period)
                         .font(.system(size: 10, weight: .bold))

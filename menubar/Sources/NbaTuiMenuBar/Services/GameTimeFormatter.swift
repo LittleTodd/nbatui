@@ -181,12 +181,29 @@ private final class GameTimeFormatterCache: @unchecked Sendable {
 }
 
 enum GameTimeFormatter {
+    // Live clock text changes frequently. Keep only text that can affect
+    // the fallback parser or the midnight-placeholder decision.
+    static func tipOffStatusCacheKey(for game: Game) -> String {
+        let status = game.gameStatusText
+        if game.isScheduled || status.range(of: "et", options: .caseInsensitive) != nil {
+            return "text:" + status
+        }
+        let utc = (game.gameTimeUTC ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = status.trimmingCharacters(in: .whitespacesAndNewlines)
+        if utc.hasSuffix("T00:00:00Z"),
+           trimmed.isEmpty || trimmed.localizedCaseInsensitiveContains("tbd") {
+            return "placeholder"
+        }
+        return "clock-independent"
+    }
+
     /// Resolves the tip-off instant for a game using `gameTimeUTC` (only skipping unzoned
     /// midnight date placeholders or TBD placeholders) or by parsing `"h:mm a ET"` from
     /// `gameStatusText` in `America/New_York` anchored to `gameDateET` (falling back to
     /// `localDate` or the `gameTimeUTC` date prefix).
     static func tipOffDate(for game: Game) -> Date? {
-        let key = "\(game.gameTimeUTC ?? "")|\(game.gameDateET ?? "")|\(game.localDate ?? "")|\(game.gameStatusText)"
+        let statusKey = tipOffStatusCacheKey(for: game)
+        let key = "\(game.gameTimeUTC ?? "")|\(game.gameDateET ?? "")|\(game.localDate ?? "")|\(statusKey)"
         return GameTimeFormatterCache.shared.cachedTipOffDate(key: key) {
             if let utcString = game.gameTimeUTC?.trimmingCharacters(in: .whitespacesAndNewlines),
                !utcString.isEmpty,

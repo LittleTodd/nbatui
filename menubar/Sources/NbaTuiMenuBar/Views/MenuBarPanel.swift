@@ -1,22 +1,19 @@
 import AppKit
+import Observation
 import SwiftUI
 
 struct MenuBarPanel: View {
     @Bindable var model: MenubarModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var scrollPosition = ScrollPosition(edge: .top)
-    @State private var measuredGamesHeight: CGFloat = 0
+    @State private var gamesLayout = PanelGamesLayoutState()
     @State private var hostWindow: NSWindow?
     @State private var isPopoverVisible: Bool = false
     @State private var dateSlideForward: Bool = true
     @State private var dateCascadeGeneration: Int = 0
-    @State private var refreshSpinAngle: Double = 0
     @State private var showDateLoadPendingCue: Bool = false
     @State private var dateLoadPendingCueGeneration: Int = 0
 
-    private var l10n: L10n { L10n(model.appLanguage) }
-    private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
     private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
 
     private var activeScreenKey: String {
@@ -30,14 +27,14 @@ struct MenuBarPanel: View {
         }
     }
 
-    private let gameGridColumns = [
-        GridItem(.flexible(), spacing: 8),
-        GridItem(.flexible(), spacing: 8)
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            headerView
+            PanelHeader(
+                model: model,
+                dateSlideForward: $dateSlideForward,
+                dateCascadeGeneration: $dateCascadeGeneration,
+                showDateLoadPendingCue: showDateLoadPendingCue
+            )
                 .overlay(alignment: .bottom) {
                     if case .games = model.currentRoute,
                        showDateLoadPendingCue,
@@ -65,14 +62,20 @@ struct MenuBarPanel: View {
                                 .combined(with: .opacity)
                         ))
                 } else {
-                    gamesContentView
+                    PanelGamesContent(
+                        model: model,
+                        dateSlideForward: dateSlideForward,
+                        dateCascadeGeneration: dateCascadeGeneration,
+                        layout: gamesLayout,
+                        showDateLoadPendingCue: showDateLoadPendingCue
+                    )
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
                         .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: showDateLoadPendingCue)
                 }
             }
             .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86), value: activeScreenKey)
 
-            footerView
+            PanelFooter(model: model, hostWindow: hostWindow)
         }
         .padding(14)
         .frame(width: 404)
@@ -145,6 +148,56 @@ struct MenuBarPanel: View {
             showDateLoadPendingCue = false
         }
     }
+
+    private func navigateDate(forward: Bool, action: () -> Void) {
+        dateSlideForward = forward
+        dateCascadeGeneration &+= 1
+        action()
+    }
+
+    private var multiDayKeyboardShortcuts: some View {
+        ZStack {
+            Button("") {
+                navigateDate(forward: false) {
+                    model.previousDay()
+                }
+            }
+            .keyboardShortcut("[", modifiers: [])
+            Button("") {
+                navigateDate(forward: true) {
+                    model.nextDay()
+                }
+            }
+            .keyboardShortcut("]", modifiers: [])
+            Button("") {
+                if !model.isViewingToday {
+                    navigateDate(forward: model.selectedDate < Calendar.current.startOfDay(for: Date())) {
+                        model.jumpToToday()
+                    }
+                }
+            }
+            .keyboardShortcut("t", modifiers: [])
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+    }
+
+}
+
+private struct PanelHeader: View {
+    @Bindable var model: MenubarModel
+    @Environment(\.colorScheme) private var colorScheme
+    private var l10n: L10n { L10n(model.appLanguage) }
+    private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var dateSlideForward: Bool
+    @Binding var dateCascadeGeneration: Int
+    let showDateLoadPendingCue: Bool
+    @State private var refreshSpinAngle: Double = 0
+
+    var body: some View { headerView }
 
     // MARK: - Header
 
@@ -356,34 +409,6 @@ struct MenuBarPanel: View {
         action()
     }
 
-    private var multiDayKeyboardShortcuts: some View {
-        ZStack {
-            Button("") {
-                navigateDate(forward: false) {
-                    model.previousDay()
-                }
-            }
-            .keyboardShortcut("[", modifiers: [])
-            Button("") {
-                navigateDate(forward: true) {
-                    model.nextDay()
-                }
-            }
-            .keyboardShortcut("]", modifiers: [])
-            Button("") {
-                if !model.isViewingToday {
-                    navigateDate(forward: model.selectedDate < Calendar.current.startOfDay(for: Date())) {
-                        model.jumpToToday()
-                    }
-                }
-            }
-            .keyboardShortcut("t", modifiers: [])
-        }
-        .frame(width: 0, height: 0)
-        .opacity(0)
-        .allowsHitTesting(false)
-    }
-
     private var headerDateText: String {
         model.headerDateText
     }
@@ -400,6 +425,34 @@ struct MenuBarPanel: View {
             return l10n.t("Offline", "离线")
         }
     }
+
+}
+
+@MainActor
+@Observable
+private final class PanelGamesLayoutState {
+    var scrollPosition = ScrollPosition(edge: .top)
+    var measuredGamesHeight: CGFloat = 0
+}
+
+private struct PanelGamesContent: View {
+    @Bindable var model: MenubarModel
+    @Environment(\.colorScheme) private var colorScheme
+    private var l10n: L10n { L10n(model.appLanguage) }
+    private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let dateSlideForward: Bool
+    let dateCascadeGeneration: Int
+    @Bindable var layout: PanelGamesLayoutState
+    let showDateLoadPendingCue: Bool
+
+    var body: some View { gamesContentView }
+
+    private let gameGridColumns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
 
     // MARK: - Body
 
@@ -424,7 +477,7 @@ struct MenuBarPanel: View {
             }
         } else {
             let maxScrollHeight: CGFloat = 460
-            let baseHeight = measuredGamesHeight > 0 ? measuredGamesHeight : estimatedGamesContentHeight
+            let baseHeight = layout.measuredGamesHeight > 0 ? layout.measuredGamesHeight : estimatedGamesContentHeight
             let needsScrollFade = baseHeight > maxScrollHeight
             let scrollBottomPadding: CGFloat = needsScrollFade ? 14 : 2
             let resolvedHeight = min(baseHeight + scrollBottomPadding, maxScrollHeight)
@@ -465,13 +518,13 @@ struct MenuBarPanel: View {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { newHeight in
-                    if abs(newHeight - measuredGamesHeight) > 0.5 {
-                        measuredGamesHeight = newHeight
+                    if abs(newHeight - layout.measuredGamesHeight) > 0.5 {
+                        layout.measuredGamesHeight = newHeight
                     }
                 }
                 .padding(.bottom, scrollBottomPadding)
             }
-            .scrollPosition($scrollPosition)
+            .scrollPosition($layout.scrollPosition)
             .scrollIndicators(.hidden)
             .frame(height: resolvedHeight)
             .mask {
@@ -487,12 +540,12 @@ struct MenuBarPanel: View {
             }
             .onChange(of: model.popoverOpenCount) { _, _ in
                 if !model.liveGames.isEmpty {
-                    scrollPosition.scrollTo(edge: .top)
+                    layout.scrollPosition.scrollTo(edge: .top)
                 }
             }
             .onChange(of: model.displayedDateString) { _, _ in
-                measuredGamesHeight = 0
-                scrollPosition.scrollTo(edge: .top)
+                layout.measuredGamesHeight = 0
+                layout.scrollPosition.scrollTo(edge: .top)
             }
             .opacity(showDateLoadPendingCue ? 0.55 : 1.0)
             .allowsHitTesting(!showDateLoadPendingCue)
@@ -718,6 +771,18 @@ struct MenuBarPanel: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
     }
+
+}
+
+private struct PanelFooter: View {
+    @Bindable var model: MenubarModel
+    @Environment(\.colorScheme) private var colorScheme
+    private var l10n: L10n { L10n(model.appLanguage) }
+    private var typography: AppTypography { AppTypography(theme: model.fontTheme, language: model.appLanguage) }
+    private var palette: AppPalette { AppPalette(colorScheme: colorScheme) }
+    let hostWindow: NSWindow?
+
+    var body: some View { footerView }
 
     // MARK: - Footer
 

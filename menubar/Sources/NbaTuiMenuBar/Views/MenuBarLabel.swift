@@ -26,7 +26,7 @@ struct MenuBarLabel: View {
     }
 
     private var isClutchScoreboardActive: Bool {
-        model.isAnyClutchLive && model.selectedTickerGame?.isLive == true
+        model.selectedTickerGame?.isClutchTime == true
     }
 
     private func accessibilityLabelText(clutchActive: Bool) -> String {

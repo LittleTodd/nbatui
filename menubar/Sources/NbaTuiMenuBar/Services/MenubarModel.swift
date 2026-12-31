@@ -155,11 +155,14 @@ final class MenubarModel {
     private var dateFetchTask: Task<Void, Never>?
     private var prefetchTask: Task<Void, Never>?
     private var detailPollingTask: Task<Void, Never>?
+    @ObservationIgnored private var detailCurveTask: Task<Void, Never>?
+    @ObservationIgnored private var detailCurveGeneration = 0
     private var standingsFetchTask: Task<Void, Never>?
     private var standingsFetchIsForced: Bool = false
     private var postGameStandingsRefreshTask: Task<Void, Never>?
     private var cacheSaveTask: Task<Void, Never>?
     @ObservationIgnored private var clutchPulseTask: Task<Void, Never>?
+    @ObservationIgnored private var clutchPulseGeneration = 0
     private var knownFinalGamesDate: String = ""
     private var knownTodayFinalGameIds: Set<String> = []
     private var dateLoadSequence: Int = 0
@@ -244,13 +247,8 @@ final class MenubarModel {
         liveGames.count
     }
 
-    /// True when any live game on today's slate is in official NBA clutch time.
-    var isAnyClutchLive: Bool {
-        todayGames.contains { $0.isLive && $0.isClutchTime }
-    }
-
     private var shouldPulseClutchScoreboard: Bool {
-        isAnyClutchLive && selectedTickerGame?.isLive == true && !reduceMotionEnabled
+        selectedTickerGame?.isClutchTime == true && !reduceMotionEnabled
     }
 
     private static let clutchPulseSchedule: [(step: Int, durationMs: Int)] = [
@@ -269,6 +267,7 @@ final class MenubarModel {
     /// the main thread and prevents the autorelease pool from draining.
     private func updateClutchPulseTask() {
         guard shouldPulseClutchScoreboard else {
+            clutchPulseGeneration += 1
             clutchPulseTask?.cancel()
             clutchPulseTask = nil
             if clutchPulseStep != nil {
@@ -279,6 +278,8 @@ final class MenubarModel {
 
         guard clutchPulseTask == nil else { return }
 
+        clutchPulseGeneration += 1
+        let generation = clutchPulseGeneration
         clutchPulseTask = Task { @MainActor [weak self] in
             var index = 0
             while !Task.isCancelled {
@@ -294,7 +295,7 @@ final class MenubarModel {
                     break
                 }
             }
-            if let self {
+            if let self, self.clutchPulseGeneration == generation {
                 self.clutchPulseTask = nil
                 if !self.shouldPulseClutchScoreboard, self.clutchPulseStep != nil {
                     self.clutchPulseStep = nil
@@ -303,38 +304,66 @@ final class MenubarModel {
         }
     }
 
+    private struct SectionSortKey: Equatable {
+        let id: String
+        let status: Int
+        let home: String
+        let away: String
+        let utc: String?
+        let etDate: String?
+        let localDate: String?
+        let statusText: String
+
+        init(_ game: Game) {
+            id = game.gameId
+            status = game.gameStatus
+            home = game.homeTeam.teamTricode
+            away = game.awayTeam.teamTricode
+            utc = game.gameTimeUTC
+            etDate = game.gameDateET
+            localDate = game.localDate
+            statusText = GameTimeFormatter.tipOffStatusCacheKey(for: game)
+        }
+    }
+
+    @ObservationIgnored private var sectionSortKeys: [SectionSortKey] = []
+    @ObservationIgnored private var sectionSortFavorite = ""
+    @ObservationIgnored private var sectionOrder: ([Int], [Int], [Int]) = ([], [], [])
+
     private func rebuildDisplayedSections() {
         let source = games
-        var live: [Game] = []
-        var scheduled: [Game] = []
-        var finalList: [Game] = []
-        live.reserveCapacity(source.count)
-        scheduled.reserveCapacity(source.count)
-        finalList.reserveCapacity(source.count)
+        let sameOrder = favoriteTeamTricode == sectionSortFavorite
+            && source.count == sectionSortKeys.count
+            && zip(source, sectionSortKeys).allSatisfy { SectionSortKey($0.0) == $0.1 }
 
-        for game in source {
-            if game.isLive {
-                live.append(game)
-            } else if game.isScheduled {
-                scheduled.append(game)
-            } else if game.isFinal {
-                finalList.append(game)
+        if !sameOrder {
+            sectionSortKeys = source.map(SectionSortKey.init)
+            sectionSortFavorite = favoriteTeamTricode
+            var live: [Int] = []
+            var scheduled: [Int] = []
+            var final: [Int] = []
+            for (index, game) in source.enumerated() {
+                if game.isLive {
+                    live.append(index)
+                } else if game.isScheduled {
+                    scheduled.append(index)
+                } else if game.isFinal {
+                    final.append(index)
+                }
             }
+            let ordered: (Int, Int) -> Bool = { self.sortForSection(source[$0], source[$1]) }
+            live.sort(by: ordered)
+            scheduled.sort(by: ordered)
+            final.sort(by: ordered)
+            sectionOrder = (live, scheduled, final)
         }
 
-        live.sort(by: sortForSection)
-        scheduled.sort(by: sortForSection)
-        finalList.sort(by: sortForSection)
-
-        if liveGames != live {
-            liveGames = live
-        }
-        if scheduledGames != scheduled {
-            scheduledGames = scheduled
-        }
-        if finalGames != finalList {
-            finalGames = finalList
-        }
+        let live = sectionOrder.0.map { source[$0] }
+        let scheduled = sectionOrder.1.map { source[$0] }
+        let final = sectionOrder.2.map { source[$0] }
+        if liveGames != live { liveGames = live }
+        if scheduledGames != scheduled { scheduledGames = scheduled }
+        if finalGames != final { finalGames = final }
         prefetchHalftimeSummaries(for: live)
     }
 
@@ -979,6 +1008,7 @@ final class MenubarModel {
     }
 
     private func stopDetailPresentation() {
+        cancelDetailCurveRefresh()
         detailPollingTask?.cancel()
         detailPollingTask = nil
         selectedDetailGame = nil
@@ -1015,6 +1045,7 @@ final class MenubarModel {
             routeStack.removeLast()
         }
 
+        cancelDetailCurveRefresh()
         selectedDetailGame = game
         detailBoxScore = nil
         detailScoreCurve = nil
@@ -1062,6 +1093,7 @@ final class MenubarModel {
 
     private func startBoxScorePolling(for game: Game) {
         detailPollingTask?.cancel()
+        cancelDetailCurveRefresh()
         let gameId = game.gameId
         let shouldPollWhileLive = game.isLive
 
@@ -1070,18 +1102,13 @@ final class MenubarModel {
         }
 
         detailPollingTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard !Task.isCancelled, let self, self.selectedDetailGame?.gameId == gameId else { return }
             self.isLoadingDetail = true
             self.detailError = nil
 
             do {
-                async let boxScoreFetch = self.dataClient.fetchBoxScore(gameId: gameId)
-                async let curveFetch: Void = self.refreshDetailScoreCurve(
-                    gameId: gameId,
-                    isFinal: game.isFinal
-                )
-                let boxScore = try await boxScoreFetch
-                await curveFetch
+                self.startDetailCurveRefresh(gameId: gameId, isFinal: game.isFinal)
+                let boxScore = try await self.dataClient.fetchBoxScore(gameId: gameId)
                 guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { return }
                 self.detailBoxScore = boxScore
                 self.syncGames(from: boxScore)
@@ -1090,7 +1117,7 @@ final class MenubarModel {
 
                 if boxScore.gameStatus == 3 {
                     if !game.isFinal {
-                        await self.refreshDetailScoreCurve(gameId: gameId, isFinal: true)
+                        self.startDetailCurveRefresh(gameId: gameId, isFinal: true)
                     }
                     return
                 }
@@ -1099,6 +1126,7 @@ final class MenubarModel {
                 }
             } catch {
                 guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { return }
+                self.cancelDetailCurveRefresh()
                 self.isLoadingDetail = false
                 self.detailError = error.localizedDescription
                 return
@@ -1111,49 +1139,65 @@ final class MenubarModel {
                 guard self.selectedDetailGame?.gameId == gameId else { break }
 
                 do {
-                    async let boxScoreFetch = self.dataClient.fetchBoxScore(gameId: gameId)
-                    async let curveFetch: Void = self.refreshDetailScoreCurve(gameId: gameId, isFinal: false)
-                    let updated = try await boxScoreFetch
-                    await curveFetch
+                    let updated = try await self.dataClient.fetchBoxScore(gameId: gameId)
                     guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { break }
                     if self.detailBoxScore != updated {
                         self.detailBoxScore = updated
                     }
                     self.syncGames(from: updated)
                     if updated.gameStatus == 3 {
-                        await self.refreshDetailScoreCurve(gameId: gameId, isFinal: true)
+                        self.startDetailCurveRefresh(gameId: gameId, isFinal: true)
                         break
                     }
+                    self.startDetailCurveRefresh(gameId: gameId, isFinal: false)
                 } catch {
+                    guard !Task.isCancelled, self.selectedDetailGame?.gameId == gameId else { break }
+                    self.cancelDetailCurveRefresh()
                     // Keep the previously loaded box score visible during transient live poll failures.
                 }
             }
         }
     }
 
-    private func refreshDetailScoreCurve(gameId: String, isFinal: Bool) async {
+    private func cancelDetailCurveRefresh() {
+        detailCurveGeneration += 1
+        detailCurveTask?.cancel()
+        detailCurveTask = nil
+    }
+
+    private func startDetailCurveRefresh(gameId: String, isFinal: Bool) {
+        cancelDetailCurveRefresh()
         if let cached = reusableCachedScoreCurve(gameId: gameId, isFinal: isFinal) {
-            if selectedDetailGame?.gameId == gameId {
+            if selectedDetailGame?.gameId == gameId, detailScoreCurve != cached {
                 detailScoreCurve = cached
             }
             return
         }
 
-        do {
-            let response = try await dataClient.fetchScoreCurve(
-                gameId: gameId,
-                isFinal: isFinal,
-                timeout: 12.0
-            )
-            scoreCurveCache[gameId] = ScoreCurveCacheEntry(
-                points: response.points,
-                fetchedAt: Date(),
-                isFinal: isFinal
-            )
-            guard selectedDetailGame?.gameId == gameId else { return }
-            detailScoreCurve = response.points
-        } catch {
-            // Score-curve failures stay silent so the quarter chart can remain as fallback.
+        let generation = detailCurveGeneration
+        detailCurveTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.detailCurveGeneration == generation {
+                    self.detailCurveTask = nil
+                }
+            }
+            do {
+                let response = try await self.dataClient.fetchScoreCurve(
+                    gameId: gameId, isFinal: isFinal, timeout: 12.0
+                )
+                guard !Task.isCancelled, self.detailCurveGeneration == generation,
+                      self.selectedDetailGame?.gameId == gameId else { return }
+                if self.scoreCurveCache[gameId]?.isFinal == true && !isFinal { return }
+                self.scoreCurveCache[gameId] = ScoreCurveCacheEntry(
+                    points: response.points, fetchedAt: Date(), isFinal: isFinal
+                )
+                if self.detailScoreCurve != response.points {
+                    self.detailScoreCurve = response.points
+                }
+            } catch {
+                // Keep the existing chart or quarter summary on transient failure.
+            }
         }
     }
 
@@ -1491,33 +1535,22 @@ final class MenubarModel {
         _ = reconcileCalendarRollover()
         dismissedBannerKey = nil
 
-        if !backendState.isRunning || restartExistingBackend {
-            backendState = .starting
-        }
-
-        let ensureResult = await backendSupervisor.ensureBackendRunning(
-            repoPath: repoPath,
-            forceRestartExisting: restartExistingBackend
-        )
-        switch ensureResult {
-        case let .running(owned):
-            backendState = .running(owned: owned)
-        case .needsRepoPath:
-            backendState = .needsRepoPath
-            return
-        case let .invalidRepo(path):
-            backendState = .invalidRepo(repoPath: path)
-            return
-        case let .missingVenv(path):
-            backendState = .missingVenv(repoPath: path)
-            return
-        case let .failed(message):
-            backendState = .offline(message)
-            return
+        let skippedEnsure = backendState.isRunning && !restartExistingBackend
+        if !skippedEnsure {
+            guard await ensureBackendForRefresh(forceRestart: restartExistingBackend) else { return }
         }
 
         do {
-            let fetchedToday = try await dataClient.fetchTodayGames()
+            let fetchedToday: [Game]
+            do {
+                fetchedToday = try await dataClient.fetchTodayGames()
+            } catch {
+                guard !Task.isCancelled else { return }
+                guard skippedEnsure else { throw error }
+                // The cached running state may outlive the backend process.
+                guard await ensureBackendForRefresh(forceRestart: false) else { return }
+                fetchedToday = try await dataClient.fetchTodayGames()
+            }
             if todayGames != fetchedToday {
                 todayGames = fetchedToday
             }
@@ -1569,8 +1602,31 @@ final class MenubarModel {
             }
             prefetchAdjacentDatesIfNeeded()
         } catch {
+            guard !Task.isCancelled else { return }
             backendState = .offline(error.localizedDescription)
         }
+    }
+
+    private func ensureBackendForRefresh(forceRestart: Bool) async -> Bool {
+        backendState = .starting
+        let result = await backendSupervisor.ensureBackendRunning(
+            repoPath: repoPath, forceRestartExisting: forceRestart
+        )
+        guard !Task.isCancelled else { return false }
+        switch result {
+        case let .running(owned):
+            backendState = .running(owned: owned)
+            return true
+        case .needsRepoPath:
+            backendState = .needsRepoPath
+        case let .invalidRepo(path):
+            backendState = .invalidRepo(repoPath: path)
+        case let .missingVenv(path):
+            backendState = .missingVenv(repoPath: path)
+        case let .failed(message):
+            backendState = .offline(message)
+        }
+        return false
     }
 
     func dismissBanner(key: String) {
@@ -1723,12 +1779,14 @@ final class MenubarModel {
         prefetchTask = nil
         detailPollingTask?.cancel()
         detailPollingTask = nil
+        cancelDetailCurveRefresh()
         standingsFetchTask?.cancel()
         standingsFetchTask = nil
         postGameStandingsRefreshTask?.cancel()
         postGameStandingsRefreshTask = nil
         cacheSaveTask?.cancel()
         cacheSaveTask = nil
+        clutchPulseGeneration += 1
         clutchPulseTask?.cancel()
         clutchPulseTask = nil
         TeamHubWindowController.shared.closeImmediately()

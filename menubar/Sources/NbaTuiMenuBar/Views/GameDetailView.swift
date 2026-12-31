@@ -14,7 +14,6 @@ struct GameDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var teamTabNamespace
     @State private var selectedTeamTab: TeamTab = .away
-    @State private var isLivePulsing: Bool = false
     @State private var statBarsRevealed: Bool = false
     @State private var clashPulseStrength: Double = 0
     @State private var awayScoreDeltaEvent: ScoreDeltaEvent? = nil
@@ -258,18 +257,7 @@ struct GameDetailView: View {
     private func detailStatusPill(for current: Game) -> some View {
         if current.isLive {
             HStack(spacing: 4) {
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 6, height: 6)
-                    .opacity(isLivePulsing ? 0.35 : 1.0)
-                    .onAppear {
-                        withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                            isLivePulsing = true
-                        }
-                    }
-                    .onDisappear {
-                        isLivePulsing = false
-                    }
+                LivePulseDot(size: 6)
                 Text(MenubarModel.liveStatusText(for: current))
                     .font(.caption2.weight(.semibold))
                     .monospacedDigit()

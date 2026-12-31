@@ -168,9 +168,15 @@ final class BackendSupervisor {
         case let .valid(validRepoPath):
             if forceRestartExisting || isConfirmedOurService {
                 await terminateRunningBackend(health: health)
-            } else if let existing = spawnedProcess, !existing.isRunning {
-                spawnedProcess = nil
-                didSpawnBackend = false
+            } else if let existing = spawnedProcess {
+                // A failed health check can leave our child alive but unresponsive.
+                // Stop only the process we own before starting a replacement.
+                if existing.isRunning && didSpawnBackend {
+                    await stopOwnedProcessForRecovery(existing)
+                } else if !existing.isRunning {
+                    spawnedProcess = nil
+                    didSpawnBackend = false
+                }
             }
             return await spawnAndWaitForHealth(repoPath: validRepoPath)
         }
@@ -217,6 +223,9 @@ final class BackendSupervisor {
     }
 
     private func spawnAndWaitForHealth(repoPath: String) async -> BackendEnsureResult {
+        if Task.isCancelled {
+            return .failed("Backend startup cancelled.")
+        }
         let rootURL = URL(fileURLWithPath: repoPath, isDirectory: true)
         let dataServiceURL = rootURL.appendingPathComponent("data-service", isDirectory: true)
         let pythonURL = dataServiceURL.appendingPathComponent("venv/bin/python3", isDirectory: false)
@@ -302,6 +311,39 @@ final class BackendSupervisor {
             Self.terminateProcessSync(pid: externalPID, graceTimeoutSeconds: 1.0)
         }
         observedExternalPID = nil
+    }
+
+    private func stopOwnedProcessForRecovery(_ process: Process) async {
+        let pid = process.processIdentifier
+        if process.isRunning {
+            process.terminate()
+            for _ in 0..<30 {
+                if !process.isRunning { break }
+                do {
+                    try await Task.sleep(for: .milliseconds(50))
+                } catch {
+                    break
+                }
+            }
+            if process.isRunning && pid > 0 {
+                Darwin.kill(pid, SIGKILL)
+                for _ in 0..<4 {
+                    if !process.isRunning { break }
+                    do {
+                        try await Task.sleep(for: .milliseconds(50))
+                    } catch {
+                        break
+                    }
+                }
+            }
+        }
+        if spawnedProcess?.processIdentifier == pid {
+            spawnedProcess = nil
+            didSpawnBackend = false
+        }
+        if observedExternalPID == pid {
+            observedExternalPID = nil
+        }
     }
 
     private func stopSpawnedProcessSync() {
