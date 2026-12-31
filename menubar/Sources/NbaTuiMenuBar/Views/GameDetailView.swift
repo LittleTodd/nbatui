@@ -1339,12 +1339,13 @@ private struct ScoreCurveWaveView: View {
     private func drawCurve(context: GraphicsContext, size: CGSize, maxAbsDiff: Int) {
         let midY = size.height * 0.5
         let chartPoints = renderedChartPoints(size: size, maxAbsDiff: maxAbsDiff)
-        guard chartPoints.count >= 2 else { return }
+        let wavePoints = waveControlPoints(from: chartPoints, midY: midY)
+        guard wavePoints.count >= 2 else { return }
 
-        let curvePath = stepPath(points: chartPoints)
+        let curvePath = smoothWavePath(points: wavePoints)
         var closedArea = curvePath
-        closedArea.addLine(to: CGPoint(x: chartPoints.last!.x, y: midY))
-        closedArea.addLine(to: CGPoint(x: chartPoints.first!.x, y: midY))
+        closedArea.addLine(to: CGPoint(x: wavePoints.last!.x, y: midY))
+        closedArea.addLine(to: CGPoint(x: wavePoints.first!.x, y: midY))
         closedArea.closeSubpath()
 
         context.drawLayer { layer in
@@ -1417,15 +1418,125 @@ private struct ScoreCurveWaveView: View {
         return CGPoint(x: x, y: y)
     }
 
-    private func stepPath(points: [CGPoint]) -> Path {
+    private func waveControlPoints(from rawPoints: [CGPoint], midY: CGFloat) -> [CGPoint] {
+        guard rawPoints.count > 2,
+              let first = rawPoints.first,
+              let last = rawPoints.last else {
+            return rawPoints
+        }
+
+        let minStepX: CGFloat = 5.0
+        var result: [CGPoint] = [first]
+        var clusterStartX: CGFloat?
+        var clusterBest: CGPoint?
+
+        for point in rawPoints.dropFirst().dropLast() {
+            if let startX = clusterStartX, let best = clusterBest {
+                if point.x - startX < minStepX {
+                    if abs(point.y - midY) >= abs(best.y - midY) {
+                        clusterBest = point
+                    }
+                    continue
+                }
+                if best.x > result.last!.x + 0.5 {
+                    result.append(best)
+                }
+            }
+            clusterStartX = point.x
+            clusterBest = point
+        }
+
+        if let best = clusterBest, best.x > result.last!.x + 0.5 {
+            result.append(best)
+        }
+
+        if last.x > result.last!.x + 0.5 {
+            result.append(last)
+        } else if result.count > 1 {
+            result[result.count - 1] = last
+        } else if last.x > first.x {
+            result.append(last)
+        }
+
+        return result
+    }
+
+    private func smoothWavePath(points: [CGPoint]) -> Path {
         var path = Path()
         guard let first = points.first else { return path }
         path.move(to: first)
-        for index in 1..<points.count {
-            let previous = points[index - 1]
-            let next = points[index]
-            path.addLine(to: CGPoint(x: next.x, y: previous.y))
-            path.addLine(to: next)
+
+        let count = points.count
+        guard count >= 2 else { return path }
+
+        if count == 2 {
+            let p0 = points[0]
+            let p1 = points[1]
+            let midX = (p0.x + p1.x) * 0.5
+            path.addCurve(
+                to: p1,
+                control1: CGPoint(x: midX, y: p0.y),
+                control2: CGPoint(x: midX, y: p1.y)
+            )
+            return path
+        }
+
+        // Fritsch–Butland / Fritsch–Carlson monotone cubic Hermite spline
+        // so the curve flows smoothly without overshooting peaks or crossing midY falsely.
+        var widths: [CGFloat] = []
+        var slopes: [CGFloat] = []
+        widths.reserveCapacity(count - 1)
+        slopes.reserveCapacity(count - 1)
+
+        for i in 0..<(count - 1) {
+            let dx = points[i + 1].x - points[i].x
+            let dy = points[i + 1].y - points[i].y
+            widths.append(dx)
+            slopes.append(dx > 1e-4 ? dy / dx : 0)
+        }
+
+        var tangents = Array<CGFloat>(repeating: 0, count: count)
+        tangents[0] = slopes[0]
+        tangents[count - 1] = slopes[count - 2]
+
+        for i in 1..<(count - 1) {
+            let prevSlope = slopes[i - 1]
+            let nextSlope = slopes[i]
+            if prevSlope * nextSlope <= 0 {
+                tangents[i] = 0
+            } else {
+                let w1 = 2 * widths[i] + widths[i - 1]
+                let w2 = widths[i] + 2 * widths[i - 1]
+                tangents[i] = (w1 + w2) / (w1 / prevSlope + w2 / nextSlope)
+            }
+        }
+
+        for i in 0..<(count - 1) {
+            let slope = slopes[i]
+            if abs(slope) < 1e-6 {
+                tangents[i] = 0
+                tangents[i + 1] = 0
+                continue
+            }
+            let alpha = tangents[i] / slope
+            let beta = tangents[i + 1] / slope
+            let sumSq = alpha * alpha + beta * beta
+            if sumSq > 9 {
+                let tau = 3 / sqrt(sumSq)
+                tangents[i] = tau * alpha * slope
+                tangents[i + 1] = tau * beta * slope
+            }
+        }
+
+        for i in 0..<(count - 1) {
+            let p0 = points[i]
+            let p1 = points[i + 1]
+            let h = widths[i]
+            path.addCurve(
+                to: p1,
+                control1: CGPoint(x: p0.x + h / 3, y: p0.y + tangents[i] * h / 3),
+                control2: CGPoint(x: p1.x - h / 3, y: p1.y - tangents[i + 1] * h / 3)
+            )
         }
         return path
     }
